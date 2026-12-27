@@ -3,7 +3,8 @@ import type { Track } from "../shared/player";
 import { allow, createSession, hashPassword, randomHex, readSession, same, sha } from "./auth";
 import type { Env } from "./env";
 import { type Like, type Play, buildProfile, rank } from "./recommend";
-import { type Row, hasSc, resolveLink, save, scRelated, scSearch, ytArtist, ytChart, ytSearch } from "./sources";
+import { type Row, hasSc, resolveLink, save, scRelated, ytArtist, ytChart } from "./sources";
+import { type Found, searchKey, searchServices } from "./search";
 export { PlayerRoom } from "./room";
 
 type User = { id: string; email: string; session: string };
@@ -84,17 +85,15 @@ app.get("/api/search", async (c) => {
     if (r) await save(c.env, [r]);
     return c.json({ tracks: r ? [out(r)] : [], live: true });
   }
-  const k = q.toLowerCase(), like = `%${k.replace(/[\\%_]/g, "\\$&")}%`;
-  const [yt, sc, local] = await Promise.all([
-    c.env.YOUTUBE_API_KEY ? quiet(ytSearch(c.env, k)) : [],
-    hasSc(c.env) ? quiet(scSearch(c.env, k)) : [],
-    c.env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE (t.owner IS NULL OR t.owner=?) AND lower(t.title||' '||t.artist||' '||t.tags) LIKE ? ESCAPE '\\' ORDER BY t.popularity DESC LIMIT 20`).bind(c.get("user").id, like).all<Row>(),
-  ]);
-  await save(c.env, [...yt, ...sc]);
-  const all = new Map<string, Row>();
-  for (let i = 0; i < Math.max(yt.length, sc.length); i++) for (const r of [yt[i], sc[i]]) if (r) all.set(r.id, r);
-  for (const r of local.results) if (!all.has(r.id)) all.set(r.id, r);
-  return c.json({ tracks: [...all.values()].map(out), live: !!c.env.YOUTUBE_API_KEY || hasSc(c.env) });
+  const k = searchKey(q);
+  // ?live=1 asks YouTube and SoundCloud. Without it only songs already in Saaj are searched, which is instant and free.
+  if (c.req.query("live")) {
+    const r = await searchServices(c.env, c.get("user").id, k), show = (f: Found) => ({ on: f.on, tracks: f.rows.map(out), problem: f.problem });
+    return c.json({ youtube: show(r.youtube), soundcloud: show(r.soundcloud) });
+  }
+  const words = k.split(" ").slice(0, 8), like = words.map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`);
+  const local = await c.env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE (t.owner IS NULL OR t.owner=?) ${words.map(() => "AND lower(t.title||' '||t.artist||' '||t.tags) LIKE ? ESCAPE '\\'").join(" ")} ORDER BY t.owner IS NULL, t.popularity DESC LIMIT 20`).bind(c.get("user").id, ...like).all<Row>();
+  return c.json({ tracks: local.results.map(out), live: !!c.env.YOUTUBE_API_KEY || hasSc(c.env) });
 });
 
 /* ---------- the listener's own files: details only, never audio ---------- */

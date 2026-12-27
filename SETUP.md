@@ -5,10 +5,16 @@ The apps connect to your server at https://saaj.ekrita-relay.workers.dev. You ca
 ## 1. The server
 It is already online in your Cloudflare account. After changing the code, publish it again with `npm run build && npx wrangler deploy`. If you added a file under `migrations`, first run `npx wrangler d1 migrations apply saaj --remote`.
 
-## 2. Turn on full YouTube search
-Create a key with "YouTube Data API v3" switched on at console.cloud.google.com, then run
-`npx wrangler secret put YOUTUBE_API_KEY` and paste it when asked.
-SoundCloud works from pasted links. Its API terms do not allow mixing with YouTube without SoundCloud's permission, so add its keys only once you have that.
+## 2. Turn on YouTube and SoundCloud search
+**YouTube (free).** At console.cloud.google.com:
+1. Create a project
+2. Open APIs & Services, Library, find "YouTube Data API v3" and press Enable
+3. Open Credentials, Create credentials, API key. Restrict the key to "YouTube Data API v3"
+4. In the Cloudflare dashboard open Workers, saaj, Settings, Variables and Secrets. Add a Secret named `YOUTUBE_API_KEY` with the key as its value, then deploy
+
+YouTube allows 100 new searches a day for the whole server. Repeated searches are remembered for a week and don't count. You can ask Google for more.
+
+**SoundCloud.** Its API terms do not allow playing its songs in one app with YouTube's unless SoundCloud licenses it, so get its permission first. Then register an app at soundcloud.com/you/apps and add `SOUNDCLOUD_CLIENT_ID` and `SOUNDCLOUD_CLIENT_SECRET` the same way.
 
 ## 3. Windows
 Run `Saaj-Setup-0.1.1.exe`, or `Saaj-Portable-0.1.1.exe` to use it without installing.

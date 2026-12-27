@@ -197,21 +197,49 @@ function Listen(p: ListProps) {
   </>;
 }
 
+type Service = { on: boolean; tracks: Track[]; problem?: string };
+type Live = { q: string; youtube: Service; soundcloud: Service };
+/** Shows songs already in Saaj at once, then YouTube and SoundCloud as soon as typing stops or Enter is pressed. */
 function Search({ q, setQ, ...p }: ListProps & { q: string; setQ: (s: string) => void }) {
-  const [res, setRes] = useState<{ tracks: Track[]; live: boolean } | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [local, setLocal] = useState<{ q: string; tracks: Track[] } | null>(null), [live, setLive] = useState<Live | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const text = q.trim(), link = /^https:\/\//i.test(text), latest = useRef(""), asked = useRef("");
+  latest.current = text;
+  const go = (s: string) => {
+    if (s.length < 2 || asked.current === s) return;
+    asked.current = s; setBusy(true); setError("");
+    const mineNow = () => latest.current === s;
+    api(`/search?live=1&q=${encodeURIComponent(s)}`).then((r) => mineNow() && setLive({ q: s, ...r })).catch((e) => { if (mineNow()) { setError(e.message); asked.current = ""; } }).finally(() => mineNow() && setBusy(false));
+  };
   useEffect(() => {
-    if (!q.trim()) { setRes(null); return; }
-    let off = false; setBusy(true); setError("");
-    const t = setTimeout(() => api(`/search?q=${encodeURIComponent(q)}`).then((r) => !off && setRes(r)).catch((e) => !off && setError(e.message)).finally(() => !off && setBusy(false)), 650);
-    return () => { off = true; clearTimeout(t); };
-  }, [q]);
+    setError("");
+    if (!text) { setLocal(null); setLive(null); setBusy(false); asked.current = ""; return; }
+    if (asked.current !== text) asked.current = "";
+    setBusy(live?.q !== text);
+    const a = setTimeout(() => api(`/search?q=${encodeURIComponent(text)}`).then((r) => { if (latest.current === text) { setLocal({ q: text, tracks: r.tracks }); if (link) setBusy(false); } }).catch((e) => latest.current === text && setError(e.message)), link ? 0 : 200);
+    // YouTube allows few searches a day, so wait for a real pause instead of asking on every letter.
+    const b = link ? 0 : setTimeout(() => (live?.q === text ? setBusy(false) : go(text)), 900);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [text]);
+  const now = live?.q === text && !link ? live : null, seen = new Set(now ? [...now.youtube.tracks, ...now.soundcloud.tracks].map((t) => t.id) : []);
+  const here = (local?.tracks ?? []).filter((t) => !seen.has(t.id)), own = here.filter((t) => t.source === "me"), rest = here.filter((t) => t.source !== "me");
+  const part = (title: string, tracks: Track[]) => tracks.length > 0 && <section className="shelf found"><h2>{title}</h2><Rows {...p} tracks={tracks} /></section>;
+  const off = now ? [!now.youtube.on && "YouTube", !now.soundcloud.on && "SoundCloud"].filter(Boolean) : [];
   return <>
     <header className="top"><h1>Search</h1></header>
-    <input className="searchbox" type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song, artist, or a YouTube or SoundCloud link" aria-label="Search songs" />
-    {error && <p className="error" role="alert">{error}</p>}
-    {res && !res.live && <p className="quiet">Searching the starter collection only. Add YouTube and SoundCloud keys on the server to search everything. Pasted links already work.</p>}
-    {res && !res.tracks.length && !busy && <p className="quiet">No songs found. Try fewer words, or paste a link.</p>}
-    {res && <Rows {...p} tracks={res.tracks} />}
+    <form role="search" onSubmit={(e) => { e.preventDefault(); if (!link) go(text); (document.activeElement as HTMLElement | null)?.blur(); }}>
+      <input className="searchbox" type="search" enterKeyHint="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song, artist, or a YouTube or SoundCloud link" aria-label="Search songs" />
+    </form>
+    <div aria-live="polite">
+      {error && <p className="error" role="alert">{error}</p>}
+      {busy && text.length > 1 && <p className="quiet">{link ? "Opening that link…" : "Searching…"}</p>}
+      {now && [now.youtube.problem, now.soundcloud.problem].map((x) => x && <p className="quiet" key={x}>{x}</p>)}
+      {off.length > 0 && <p className="quiet">{off.join(" and ")} search isn't switched on for this server yet, so only songs already in Saaj show. Pasted links work.</p>}
+      {!busy && !error && text && !here.length && !seen.size && (link || now) && <p className="quiet">{link ? "That link didn't lead to a song." : "No songs found. Try fewer words, or paste a link."}</p>}
+    </div>
+    {part("Your files", own)}
+    {now && part("YouTube", now.youtube.tracks)}
+    {now && part("SoundCloud", now.soundcloud.tracks)}
+    {part(link ? "From your link" : "Already in Saaj", rest)}
   </>;
 }
 

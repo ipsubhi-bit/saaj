@@ -1,4 +1,5 @@
 import { splitTitle } from "../shared/title";
+import { allow } from "./auth";
 import type { Env } from "./env";
 
 export type Row = { id: string; source: "yt" | "sc" | "me"; title: string; artist: string; artist_id: string | null; art: string; tags: string; url: string; duration_ms: number; popularity: number };
@@ -21,7 +22,10 @@ export async function save(env: Env, rows: Row[]) {
 }
 async function getJson(url: string, headers?: HeadersInit): Promise<any> {
   const r = await fetch(url, { headers });
-  if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
+  if (!r.ok) {
+    const why = await r.json().then((j: any) => j?.error?.errors?.[0]?.reason ?? j?.error?.status ?? "").catch(() => "");
+    throw new Error(`${new URL(url).host} answered ${r.status} ${why}`);
+  }
   return r.json();
 }
 
@@ -39,7 +43,9 @@ function ytRows(j: any, musicOnly = true): Row[] {
 }
 const PARTS = "snippet,contentDetails,statistics,status,topicDetails";
 const ytVideos = async (env: Env, ids: string[], musicOnly = true) => (ids.length ? ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, id: ids.slice(0, 50).join(",") })), musicOnly) : []);
-export const ytSearch = (env: Env, q: string) => cached(env, `yt:s:${q}`, 7 * 864e5, async () => {
+/** YouTube allows 100 new searches a day for everyone together, so one person can use at most 40. Repeats come from the cache. */
+export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s:${q}`, 7 * 864e5, async () => {
+  if (!(await allow(env, `yts:${user}`, 40, 864e5))) throw new Error("saaj-limit");
   const j = await getJson(ytUrl(env, "search", { part: "id", type: "video", videoCategoryId: "10", videoEmbeddable: "true", maxResults: "25", q }));
   return ytVideos(env, j.items.map((i: any) => i.id.videoId));
 });

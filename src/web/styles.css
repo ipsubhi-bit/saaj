@@ -52,3 +52,4 @@ dialog{border:0;padding:0;margin:auto;background:var(--bg);color:var(--text);wid
 @keyframes hum{0%{transform:scaleX(1)}6%{transform:scaleX(9);opacity:.5}20%{transform:scaleX(5);opacity:.6}45%{transform:scaleX(2.5);opacity:.8}100%{transform:scaleX(1)}}
 @media(max-width:1180px){.weave{grid-template-columns:repeat(3,minmax(0,1fr))}.weave>:nth-child(n+7){display:none}.app{grid-template-columns:372px minmax(0,1fr)}.stage{padding-inline:16px}.browse nav,.browse main{padding-inline:26px}}
 .bar{margin:16px 0}
+.found{margin-top:26px}
