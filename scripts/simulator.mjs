@@ -6,6 +6,7 @@ const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8"
 let extra = {}, bad = 0; mkdirSync(shots, { recursive: true });
 const ok = (n, v, x = "") => { console.log(v ? "PASS" : "FAIL", n, x); if (!v) bad++; };
 const until = async (f, s = 25) => { for (let i = 0; i < s * 4; i++) { if (f()) return true; await wait(250); } return false; };
+const NAMES = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"];
 const tone = (hz, sec) => { const n = 22050 * sec, b = Buffer.alloc(44 + n * 2); b.write("RIFF"); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(22050, 24); b.writeUInt32LE(44100, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(2500 * Math.sin((2 * Math.PI * hz * i) / 22050), 44 + i * 2); return b; };
 
 const types = JSON.parse(sim("list", "devicetypes", "-j")).devicetypes.filter((d) => /iPhone/.test(d.name)), runtimes = JSON.parse(sim("list", "runtimes", "-j")).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
@@ -23,7 +24,7 @@ async function run(type) {
   const tag = type.name.replace(/\W+/g, "-"), id = sim("create", "Saaj " + type.name, type.identifier, runs(type).identifier);
   sim("boot", id); sim("bootstatus", id, "-b"); sim("install", id, app);
   const docs = sim("get_app_container", id, "app.saaj", "data") + "/Documents"; mkdirSync(docs, { recursive: true });
-  for (const [i, n] of ["Alpha", "Bravo", "Charlie", "Delta"].entries()) writeFileSync(`${docs}/${n}.wav`, tone(220 + i * 60, 16));
+  for (const [i, n] of NAMES.entries()) writeFileSync(`${docs}/${n}.wav`, tone(220 + i * 60, 16));
   const post = async (p, body, t) => (await fetch(base + "/api" + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, ...(t ? { authorization: "Bearer " + t } : {}) }, body: body && JSON.stringify(body) })).json();
   const { token } = await post("/register", { email: `${tag}-${Date.now()}@example.test`, password: crypto.randomUUID() });
   extra = { SIMCTL_CHILD_SAAJ_TEST_TOKEN: token }; sim("launch", id, "app.saaj"); extra = {};
@@ -31,16 +32,18 @@ async function run(type) {
   const send = (m) => ws.send(JSON.stringify(m)), cur = () => s.state?.queue[s.state.index]?.title, phone = () => s.devices.find((d) => d.kind === "iphone");
   send({ type: "hello", device: { id: "test-pc", name: "Test PC", kind: "windows" } });
   ok(`${tag}: app opens and joins the account`, await until(() => phone(), 60), JSON.stringify(s.devices));
-  let mine = []; for (let i = 0; i < 40 && mine.length < 4; i++) { await wait(500); mine = []; for (const n of ["Alpha", "Bravo", "Charlie", "Delta"]) mine.push(...((await post("/search?q=" + n, null, token)).tracks ?? []).filter((t) => t.source === "me")); }
-  ok(`${tag}: finds the phone's music`, mine.length === 4, mine.map((t) => t.title).join());
+  let mine = []; for (let i = 0; i < 40 && mine.length < 7; i++) { await wait(500); mine = []; for (const n of NAMES) mine.push(...((await post("/search?q=" + n, null, token)).tracks ?? []).filter((t) => t.source === "me")); }
+  ok(`${tag}: finds the phone's music`, mine.length === 7, mine.map((t) => t.title).join());
   if (phone() && mine.length) {
     send({ type: "transfer", deviceId: phone().id }); send({ type: "set", tracks: mine, index: 0 });
-    ok(`${tag}: another device starts music on it`, await until(() => s.state.playing && !s.state.waiting && s.state.positionMs >= 0 && cur() === "Alpha", 20), JSON.stringify({ t: cur(), w: s.state.waiting, ms: s.state.positionMs })); await wait(3000);
+    const began = Date.now(); ok(`${tag}: another device starts music on it`, await until(() => s.state.playing && !s.state.waiting && s.state.positionMs >= 0 && cur() === "Alpha", 20), JSON.stringify({ t: cur(), w: s.state.waiting, ms: s.state.positionMs })); await wait(3000);
     shoot(id, `${tag}-playing`);
     sim("launch", id, "com.apple.Preferences"); console.log("   hidden while playing", cur()); await wait(24000); shoot(id, `${tag}-hidden`);
     sim("launch", id, "app.saaj"); await wait(6000);
     const at = s.state.positionMs + (s.state.playing ? s.now ? Date.now() - s.state.at : 0 : 0);
-    ok(`${tag}: played on while hidden, then caught up`, s.state.playing && !s.state.waiting && ["Bravo", "Charlie"].includes(cur()), JSON.stringify({ t: cur(), playing: s.state.playing, waiting: s.state.waiting, ms: Math.round(at), at: s.state.activeId === phone()?.id }));
+    // Every song is 16 s, so the music played must match the time that really passed: nothing skipped, stopped or restarted.
+    const played = s.state.index * 16 + at / 1000, passed = (Date.now() - began) / 1000;
+    ok(`${tag}: played on while hidden, then caught up`, s.state.playing && !s.state.waiting && s.state.index > 0 && Math.abs(played - passed) < 4, JSON.stringify({ played, passed, t: cur(), playing: s.state.playing, waiting: s.state.waiting, ms: Math.round(at), at: s.state.activeId === phone()?.id }));
     send({ type: "pause" }); await wait(1500); ok(`${tag}: pause from another device`, !s.state.playing); shoot(id, `${tag}-back`);
   } else shoot(id, `${tag}-stuck`);
   ws.close();

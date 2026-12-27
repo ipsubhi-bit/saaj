@@ -37,3 +37,5 @@ dialog{width:min(520px,calc(100vw - 20px));margin-bottom:calc(10px + env(safe-ar
 
 /* ---- laptop: a half-closed Duo standing on a table. Picture above the fold, controls below it ---- */
 [data-fold=table] .stage-open .stage{padding-top:0;.brand{position:static;order:1;height:44px;margin-top:30px}.screen,.screen:not(.live){order:0;margin:0;width:100%;border-radius:0;aspect-ratio:auto;height:calc(50dvh - 22px)}.now{order:2;margin-top:0}.hint{order:2}.seek{order:3}.controls{order:4}.output{order:5}.queue{order:6}}
+/* iPhone Duo's outer screen keeps a strip free at the side for the clock and battery. The menu goes in it, below them. */
+[data-layout=stack][data-rail=on]{.browse nav{right:max(10px,calc((env(safe-area-inset-right) - 66px)/2))}.browse main{padding-right:max(88px,calc(env(safe-area-inset-right) + 6px))}.app:not(.stage-open) .stage{right:max(86px,calc(env(safe-area-inset-right) + 4px))}}

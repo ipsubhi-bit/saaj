@@ -8,6 +8,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version && xcrun simctl list devicetypes | grep -i "iphone" | tail -8
+      - name: Ways to open the simulated Duo
+        run: xcrun simctl help 2>&1 | grep -iE 'fold|hinge|postur|display|^\s+(ui|io|device)' ; xcrun simctl ui 2>&1 | head -60; xcrun simctl help io 2>&1 | head -40; true
       - name: Compile for the iPhone and iPhone Duo simulator, with CarPlay
         run: xcodebuild -project ios/Saaj.xcodeproj -scheme Saaj -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build SAAJ_SERVER=http://localhost:8787 build
       - name: Compile for a real iPhone, unsigned
