@@ -1,0 +1,131 @@
+import { current, position, type Track } from "../shared/player";
+import { mine, native, shell } from "./files";
+import { type Player, myFiles, soundcloud, youtube } from "./players";
+import { api, sync } from "./sync";
+
+export const prefs = {
+  get adventure() { return Number(localStorage.getItem("saaj.adventure") ?? 40); }, set adventure(v) { localStorage.setItem("saaj.adventure", String(v)); },
+  get endless() { return localStorage.getItem("saaj.endless") !== "off"; }, set endless(v) { localStorage.setItem("saaj.endless", v ? "on" : "off"); },
+};
+
+/** Makes this device's player follow the shared state whenever this is the device that should be playing. */
+export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlocked: (b: boolean) => void, say: (s: string) => void) {
+  const made: Partial<Record<Track["source"], Promise<Player>>> = {};
+  let live: Player | undefined, qid = "", trackId = "", cue = -1, wanted: boolean | null = null, volume = -1;
+  let sounding = false, loadedAt = 0, heardMs = 0, last = performance.now(), filled = "", reported = 0, seenMs = 0, movedAt = 0, retried = "";
+
+  const flush = () => { if (trackId && heardMs > 2000) api("/plays", { trackId, listenedMs: heardMs, durationMs: live?.durationMs ?? 0 }).catch(() => {}); heardMs = 0; };
+  const report = () => { reported = performance.now(); if (live && qid) sync.send({ type: "report", qid, ms: live.ms, durationMs: live.durationMs }); };
+  const hooks = (src: Track["source"]) => {
+    const ours = () => !!qid && trackId.startsWith(src);
+    return {
+      playing() { if (!ours()) return; sounding = true; onBlocked(false); if (!sync.snap.state.playing && wanted === false && performance.now() - loadedAt > 1500) sync.send({ type: "play" }); report(); },
+      paused() {
+        if (!ours()) return; sounding = false;
+        const nearEnd = live && live.durationMs - live.ms < 1500;
+        // Someone used the pause button inside the player itself.
+        if (wanted && !nearEnd && performance.now() - loadedAt > 1500) { wanted = false; sync.send({ type: "pause" }); }
+      },
+      ended() { if (ours()) { sounding = false; if (src === "sc" && live && live.durationMs - live.ms > 10_000) say("SoundCloud only offers a preview of that song."); const q = qid; flush(); if (away() && nextSource() !== "me") void skipToMine(); else sync.send({ type: "ended", qid: q }); } },
+      failed(final: boolean) {
+        if (!ours()) return;
+        const s = sync.snap.state, t = current(s);
+        // A passing hiccup: load the song once more where it stopped before giving up on it.
+        if (!final && live && t?.qid === qid && retried !== qid) { retried = qid; loadedAt = performance.now(); live.load(t, seenMs || position(s, sync.now()), s.playing); return; }
+        { sounding = false; say(`${current(sync.snap.state)?.title ?? "That song"} ${src === "me" && !mine.uri(trackId) ? "is on another device" : "can't be played here"}, so Saaj skipped it.`); sync.send({ type: "failed", qid }); } },
+    };
+  };
+  /** On a phone, YouTube and SoundCloud players only run while Saaj is on screen; your own files carry on without it. */
+  const away = () => !!native && document.hidden;
+  const nextSource = () => { const s = sync.snap.state; return s.repeat === "one" ? current(s)?.source : s.queue[s.index + 1]?.source; };
+  async function skipToMine() {
+    const s = sync.snap.state, t = s.queue.slice(s.index + 1).find((x) => x.source === "me" && mine.uri(x.id));
+    if (t) return void sync.send({ type: "jump", qid: t.qid });
+    const cur = current(s);
+    const r = cur && (await api(`/radio?${new URLSearchParams({ seed: cur.id, mine: "1", exclude: cur.id })}`).catch(() => null));
+    const more = (r?.tracks ?? []).filter((x: Track) => mine.uri(x.id));
+    sync.send(more.length ? { type: "set", tracks: more, index: 0 } : { type: "pause" });
+  }
+  const forward = () => (away() && nextSource() !== "me" ? void skipToMine() : void sync.send({ type: "next" }));
+  const onHide = () => { const s = sync.snap.state; if (away() && qid && !trackId.startsWith("me") && s.playing) { sync.send({ type: "pause" }); } };
+  document.addEventListener("visibilitychange", onHide);
+  let handed = "";
+  /** iOS may freeze this page behind a locked screen, so its app is told in advance which of your files come next. */
+  const handOver = () => {
+    if (!native || shell !== "iphone") return;
+    const s = sync.snap.state, cur = current(s); if (s.activeId !== sync.deviceId || cur?.source !== "me") return;
+    const rest = s.repeat === "one" ? Array(20).fill(cur) : [...s.queue.slice(s.index + 1), ...(s.repeat === "all" ? s.queue.slice(0, s.index + 1) : [])];
+    const items = rest.filter((x) => x.source === "me" && mine.uri(x.id)).slice(0, 60).map((x) => ({ qid: x.qid, uri: mine.uri(x.id)! })), m = JSON.stringify({ qid: cur.qid, items });
+    if (m !== handed) { handed = m; native.send({ t: "upnext", qid: cur.qid, items }); }
+  };
+  /** Back on screen: bring the shared queue to the song the iPhone app moved on to, unless another device took over. */
+  const catchUp = (m: { qid: string; ms: number; playing: boolean }) => {
+    sync.renew(); handed = "";
+    const stop = sync.subscribe(() => {
+      if (!sync.snap.online) return; stop();
+      const s = sync.snap.state, other = s.activeId && s.activeId !== sync.deviceId && s.playing;
+      if (other) return native!.send({ t: "settled" });
+      if (s.activeId !== sync.deviceId) sync.send({ type: "transfer", deviceId: sync.deviceId });
+      if (current(s)?.qid === m.qid && m.qid === qid) { sync.send({ type: m.playing ? "play" : "pause" }); sync.send({ type: "seek", ms: m.ms }); native!.send({ t: "settled" }); }
+      else { sync.send({ type: "jump", qid: m.qid }); if (!m.playing) setTimeout(() => sync.send({ type: "pause" }), 1500); }
+    });
+  };
+  const offNative = native?.on((m) => { if (m.t === "caught") return catchUp(m); if (m.t !== "button") return; if (m.name === "next") forward(); else if (m.name === "prev" || m.name === "play" || m.name === "pause") sync.send({ type: m.name }); });
+  const media = navigator.mediaSession;
+  const showMedia = (t: Track) => {
+    if (!media || native || t.source !== "me") return;
+    media.metadata = new MediaMetadata({ title: t.title, artist: t.artist, artwork: [{ src: "/cover.svg", type: "image/svg+xml" }] });
+    const on = (k: MediaSessionAction, f: () => void) => media.setActionHandler(k, f);
+    on("play", () => sync.send({ type: "play" })); on("pause", () => sync.send({ type: "pause" })); on("nexttrack", forward); on("previoustrack", () => sync.send({ type: "prev" }));
+  };
+  const release = () => { if (!qid) return; flush(); live?.pause(); live = undefined; qid = trackId = ""; wanted = null; cue = -1; sounding = false; onBlocked(false); };
+
+  let busy = false, again = false;
+  async function follow() {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      do {
+        again = false;
+        const s = sync.snap.state, t = current(s);
+        if (s.activeId !== sync.deviceId || !t) { release(); continue; }
+        if (t.qid !== qid) {
+          // Nothing loads until play is pressed, so opening the app never starts a player by itself.
+          if (!s.playing) { release(); continue; }
+          release();
+          const p = await (made[t.source] ??= { yt: youtube, sc: soundcloud, me: myFiles }[t.source](hosts[t.source], hooks(t.source)).catch((e) => { delete made[t.source]; throw e; }));
+          const z = sync.snap.state, c = current(z);
+          if (c?.qid !== t.qid || z.activeId !== sync.deviceId) { again = true; continue; }
+          live = p; qid = t.qid; trackId = t.id; cue = z.cue; wanted = z.playing; volume = z.volume; loadedAt = performance.now(); seenMs = 0;
+          showMedia(t); p.volume(z.volume); p.load(t, position(z, sync.now()), z.playing);
+          continue;
+        }
+        if (!live) continue;
+        if (s.volume !== volume) live.volume((volume = s.volume));
+        if (s.cue !== cue) { cue = s.cue; live.seek(position(s, sync.now())); if (s.playing) live.play(); }
+        if (s.playing !== wanted) { wanted = s.playing; if (wanted) { loadedAt = performance.now(); live.play(); } else live.pause(); }
+      } while (again);
+    } catch { onBlocked(true); } finally { busy = false; }
+  }
+  const tick = setInterval(() => {
+    const now = performance.now(), s = sync.snap.state;
+    if (sounding && now - movedAt < 2500) heardMs += Math.min(3000, now - last);
+    last = now;
+    if (!live || s.activeId !== sync.deviceId) return;
+    if (sounding && now - reported > 5000) report();
+    if (wanted && !sounding && now - loadedAt > 5000 && live.ms < 500) onBlocked(true);
+    // Stuck buffering mid-song: ask the player to fetch again from the same spot.
+    if (Math.abs(live.ms - seenMs) > 200 || !wanted) { seenMs = live.ms; movedAt = now; }
+    else if (seenMs > 500 && now - movedAt > 6000) { movedAt = now; live.seek(seenMs); live.play(); }
+    const cur = current(s);
+    if (cur && sounding && prefs.endless && s.repeat === "off" && s.queue.length - s.index < 5 && filled !== cur.qid) {
+      filled = cur.qid;
+      api(`/radio?${new URLSearchParams({ seed: cur.id, adventure: String(prefs.adventure), exclude: s.queue.slice(-60).map((x) => x.id).join(), ...(away() ? { mine: "1" } : {}) })}`)
+        .then((r) => r.tracks.length && sync.send({ type: "add", tracks: r.tracks.slice(0, 12) })).catch(() => { filled = ""; });
+    }
+  }, 1000);
+  const off = sync.subscribe(() => { handOver(); follow(); });
+  addEventListener("pagehide", flush);
+  follow();
+  return { nudge: () => { loadedAt = performance.now(); if (live) live.play(); else follow(); }, stop() { clearInterval(tick); off(); offNative?.(); document.removeEventListener("visibilitychange", onHide); release(); removeEventListener("pagehide", flush); } };
+}

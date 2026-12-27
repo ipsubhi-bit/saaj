@@ -1,0 +1,31 @@
+{
+  "name": "saaj",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:local": "wrangler d1 migrations apply saaj --local",
+    "dev": "npm run build && npm run db:local && wrangler dev --port 8787",
+    "deploy": "npm run build && wrangler d1 migrations apply saaj --remote && wrangler deploy"
+  },
+  "dependencies": {
+    "@fontsource-variable/anek-latin": "^6.0.1",
+    "hono": "^5.0.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

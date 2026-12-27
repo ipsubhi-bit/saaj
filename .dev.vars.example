@@ -1,0 +1,4 @@
+# Copy to .dev.vars. For production use `npx wrangler secret put NAME`.
+YOUTUBE_API_KEY=
+SOUNDCLOUD_CLIENT_ID=
+SOUNDCLOUD_CLIENT_SECRET=

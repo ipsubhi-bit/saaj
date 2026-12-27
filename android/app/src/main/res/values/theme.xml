@@ -1,0 +1,1 @@
+<resources><color name="ink">#0A0C19</color><style name="Saaj" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">@color/ink</item><item name="android:colorAccent">#FFA255</item></style></resources>

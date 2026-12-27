@@ -1,0 +1,39 @@
+{
+  "name": "saaj-desktop",
+  "productName": "Saaj",
+  "version": "0.1.0",
+  "description": "One queue on every device you own",
+  "author": "Saaj",
+  "private": true,
+  "main": "main.mjs",
+  "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "app.saaj.desktop",
+    "files": [
+      "main.mjs",
+      "preload.cjs",
+      "connect.html",
+      "library.mjs"
+    ],
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "artifactName": "Saaj-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Saaj-Portable-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "music-metadata": "^13.9.1"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

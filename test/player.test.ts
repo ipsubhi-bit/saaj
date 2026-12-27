@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { type State, type Track, current, initial, position, reduce } from "../src/shared/player";
+import { splitTitle } from "../src/shared/title";
+const t = (n: number): Track => ({ id: `sc:${n}`, source: "sc", title: "T" + n, artist: "A", art: "", url: "https://x.y", durationMs: 100_000 });
+const q = (s: State) => current(s)!.qid;
+const load = () => reduce(initial(), { type: "set", tracks: [t(1), t(2), t(3)], index: 0 }, "phone", 1000);
+const start = () => { const s = load(); return reduce(s, { type: "report", qid: q(s), ms: 0, durationMs: 100_000 }, "phone", 1000); };
+
+describe("shared player", () => {
+  it("plays on the device that starts it, and others only control it", () => { let s = start(); expect(s.activeId).toBe("phone"); s = reduce(s, { type: "pause" }, "pc", 6000); expect([s.activeId, s.playing, position(s, 99_000)]).toEqual(["phone", false, 5000]); });
+  it("keeps the position when moving to another device", () => { const s = reduce(start(), { type: "transfer", deviceId: "pc" }, "phone", 31_000); expect([s.activeId, s.playing, position(s, 31_000)]).toEqual(["pc", true, 30_000]); });
+  it("holds the clock until sound starts", () => { const s = load(); expect(position(s, 9000)).toBe(0); expect(position(reduce(s, { type: "report", qid: q(s), ms: 0, durationMs: 100_000 }, "phone", 9000), 10_000)).toBe(1000); });
+  it("ignores progress from a device that is not playing", () => { const s = start(); expect(reduce(s, { type: "ended", qid: q(s) }, "pc", 2000)).toBe(s); });
+  it("ignores a late 'ended' for an earlier song", () => { const s = start(), old = q(s), n = reduce(s, { type: "next" }, "pc", 2000); expect(reduce(n, { type: "ended", qid: old }, "phone", 2100)).toBe(n); });
+  it("stops after five broken songs in a row", () => { let s = reduce(start(), { type: "repeat", mode: "all" }, "phone", 1); for (let i = 0; i < 5; i++) s = reduce(s, { type: "failed", qid: q(s) }, "phone", 2); expect(s.playing).toBe(false); });
+  it("keeps the current song when an earlier one is removed", () => { let s = reduce(start(), { type: "next" }, "phone", 1); const cur = q(s); s = reduce(s, { type: "remove", qid: s.queue[0].qid }, "pc", 2); expect(q(s)).toBe(cur); });
+  it("rejects malformed tracks", () => { const s = initial(); expect(reduce(s, { type: "set", tracks: [{ id: "yt:<script>" } as any], index: 0 }, "x", 1)).toBe(s); });
+});
+it("cleans titles", () => {
+  expect(splitTitle("Numb (Official Music Video) - Linkin Park", "Linkin Park")).toEqual({ title: "Numb", artist: "Linkin Park" });
+  expect(splitTitle("Adele - Hello (Official Music Video)", "AdeleVEVO")).toEqual({ title: "Hello", artist: "Adele" });
+});

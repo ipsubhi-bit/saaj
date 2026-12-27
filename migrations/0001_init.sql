@@ -1,0 +1,15 @@
+CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, pw TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE sessions (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE link_codes (hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE attempts (key TEXT PRIMARY KEY, n INTEGER NOT NULL, reset INTEGER NOT NULL);
+CREATE TABLE tracks (id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, artist_id TEXT, art TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0, popularity REAL NOT NULL DEFAULT 0, updated INTEGER NOT NULL);
+CREATE INDEX tracks_artist ON tracks(artist);
+CREATE INDEX tracks_pop ON tracks(popularity);
+CREATE TABLE plays (id INTEGER PRIMARY KEY, user_id TEXT NOT NULL, track_id TEXT NOT NULL, listened_ms INTEGER NOT NULL, duration_ms INTEGER NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX plays_user ON plays(user_id, at);
+CREATE INDEX plays_track ON plays(track_id, at);
+CREATE TABLE likes (user_id TEXT NOT NULL, track_id TEXT NOT NULL, value INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, track_id));
+CREATE TABLE playlists (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX playlists_user ON playlists(user_id);
+CREATE TABLE playlist_tracks (playlist_id TEXT NOT NULL, track_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (playlist_id, track_id));
+CREATE TABLE cache (key TEXT PRIMARY KEY, json TEXT NOT NULL, expires INTEGER NOT NULL);
