@@ -4,8 +4,7 @@
   "main": "src/server/index.ts",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
-  // Replace database_id with the one `wrangler d1 create saaj` prints before deploying.
-  "d1_databases": [{ "binding": "DB", "database_name": "saaj", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "saaj", "database_id": "1d46720f-b92e-40f5-b5a0-603d53432667", "migrations_dir": "migrations" }],
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "PlayerRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlayerRoom"] }],
   "observability": { "enabled": true }

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Library } from "./library.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url)), DEFAULT = "http://localhost:8787";
+const here = dirname(fileURLToPath(import.meta.url)), DEFAULT = "https://saaj.ekrita-relay.workers.dev";
 if (process.env.SAAJ_PROFILE) app.setPath("userData", process.env.SAAJ_PROFILE);
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required"); // lets another device start music here
 protocol.registerSchemesAsPrivileged([{ scheme: "saaj-file", privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
