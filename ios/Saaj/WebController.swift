@@ -30,6 +30,12 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         c.mediaTypesRequiringUserActionForPlayback = [] // lets another device start music here
         c.userContentController.addUserScript(WKUserScript(source: "window.saajShell='iphone';window.saajNative={onmessage:null,postMessage:m=>webkit.messageHandlers.saaj.postMessage(m)};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         c.userContentController.add(self, name: "saaj")
+        #if DEBUG
+        // Lets the automated simulator test start already signed in to its own throwaway account.
+        if let t = ProcessInfo.processInfo.environment["SAAJ_TEST_TOKEN"], t.allSatisfy({ $0.isLetter || $0.isNumber || "-_".contains($0) }) {
+            c.userContentController.addUserScript(WKUserScript(source: "localStorage.setItem('saaj.token','\(t)');localStorage.setItem('saaj.email','test');", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        #endif
         web = WKWebView(frame: view.bounds, configuration: c)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self; web.uiDelegate = self
