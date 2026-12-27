@@ -7,14 +7,14 @@ android {
         applicationId = "app.saaj"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionName = "0.1.1"
         // Build with -PsaajServer=https://your-address to change where the app connects first.
         buildConfigField("String", "SERVER", "\"${providers.gradleProperty("saajServer").getOrElse("https://saaj.ekrita-relay.workers.dev")}\"")
     }
     buildFeatures { buildConfig = true }
-    buildTypes { release { isMinifyEnabled = false } }
+    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") } }
 }
 
 dependencies {

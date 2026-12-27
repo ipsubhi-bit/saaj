@@ -18,7 +18,7 @@ Build again: `cd desktop && npm install && npm run dist`
 ## 4. Android and Android Auto
 Copy `Saaj-Android-0.1.1.apk` to the phone and open it.
 For Android Auto with an app from outside the Play Store: open Android Auto's settings, tap Version ten times or so to unlock developer settings, then turn on Unknown sources there.
-Build again: `cd android && ./gradlew assembleDebug`
+Build again: `cd android && ./gradlew assembleRelease`
 
 ## 5. iPhone, iPhone Duo and CarPlay
 Needs a Mac with Xcode 27.1 or later.
