@@ -8,13 +8,19 @@ const ok = (n, v, x = "") => { console.log(v ? "PASS" : "FAIL", n, x); if (!v) b
 const until = async (f, s = 25) => { for (let i = 0; i < s * 4; i++) { if (f()) return true; await wait(250); } return false; };
 const tone = (hz, sec) => { const n = 22050 * sec, b = Buffer.alloc(44 + n * 2); b.write("RIFF"); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(22050, 24); b.writeUInt32LE(44100, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(2500 * Math.sin((2 * Math.PI * hz * i) / 22050), 44 + i * 2); return b; };
 
-const types = JSON.parse(sim("list", "devicetypes", "-j")).devicetypes.filter((d) => /iPhone/.test(d.name)), runtime = JSON.parse(sim("list", "runtimes", "-j")).runtimes.filter((r) => r.isAvailable && r.platform === "iOS").pop();
-console.log("types:", types.slice(-10).map((t) => t.name).join(", "), "| runtime:", runtime.name);
-const duo = types.find((t) => /Duo/.test(t.name)), plain = types.filter((t) => /iPhone \d+ Pro$/.test(t.name)).pop();
+const types = JSON.parse(sim("list", "devicetypes", "-j")).devicetypes.filter((d) => /iPhone/.test(d.name)), runtimes = JSON.parse(sim("list", "runtimes", "-j")).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
+const runs = (t) => runtimes.filter((r) => r.supportedDeviceTypes.some((d) => d.identifier === t?.identifier)).pop();
+const duo = types.find((t) => /Duo/.test(t.name)), plain = types.filter((t) => /iPhone \d+ Pro$/.test(t.name) && runs(t)).sort((a, b) => parseInt(a.name.slice(7)) - parseInt(b.name.slice(7))).pop();
+console.log("testing:", duo?.name, runs(duo)?.name, "|", plain?.name, runs(plain)?.name);
+/** The Duo has two screens, and simctl wants each one named. */
+const shoot = (id, name) => {
+  try { sim("io", id, "screenshot", `${process.cwd()}/${shots}/${name}.png`); }
+  catch (e) { for (const d of new Set([...String(e.stderr ?? e.message).matchAll(/--display=(\d+)/g)].map((m) => m[1]))) try { sim("io", id, "screenshot", "--display=" + d, `${process.cwd()}/${shots}/${name}-screen${d}.png`); } catch { /* that screen is off */ } }
+};
 ok("an iPhone Duo simulator exists", !!duo);
 
 async function run(type) {
-  const tag = type.name.replace(/\W+/g, "-"), id = sim("create", "Saaj " + type.name, type.identifier, runtime.identifier);
+  const tag = type.name.replace(/\W+/g, "-"), id = sim("create", "Saaj " + type.name, type.identifier, runs(type).identifier);
   sim("boot", id); sim("bootstatus", id, "-b"); sim("install", id, app);
   const docs = sim("get_app_container", id, "app.saaj", "data") + "/Documents"; mkdirSync(docs, { recursive: true });
   for (const [i, n] of ["Alpha", "Bravo", "Charlie", "Delta"].entries()) writeFileSync(`${docs}/${n}.wav`, tone(220 + i * 60, 16));
@@ -23,22 +29,23 @@ async function run(type) {
   extra = { SIMCTL_CHILD_SAAJ_TEST_TOKEN: token }; sim("launch", id, "app.saaj"); extra = {};
   let s = { devices: [] }; const ws = new WebSocket("ws://localhost:8787/api/ws", ["saaj", token]); ws.onmessage = (e) => { if (e.data !== "pong") s = JSON.parse(e.data); }; await new Promise((r) => (ws.onopen = r));
   const send = (m) => ws.send(JSON.stringify(m)), cur = () => s.state?.queue[s.state.index]?.title, phone = () => s.devices.find((d) => d.kind === "iphone");
+  send({ type: "hello", device: { id: "test-pc", name: "Test PC", kind: "windows" } });
   ok(`${tag}: app opens and joins the account`, await until(() => phone(), 60), JSON.stringify(s.devices));
   let mine = []; for (let i = 0; i < 40 && mine.length < 4; i++) { await wait(500); mine = []; for (const n of ["Alpha", "Bravo", "Charlie", "Delta"]) mine.push(...((await post("/search?q=" + n, null, token)).tracks ?? []).filter((t) => t.source === "me")); }
   ok(`${tag}: finds the phone's music`, mine.length === 4, mine.map((t) => t.title).join());
   if (phone() && mine.length) {
     send({ type: "transfer", deviceId: phone().id }); send({ type: "set", tracks: mine, index: 0 });
     ok(`${tag}: another device starts music on it`, await until(() => s.state.playing && !s.state.waiting && s.state.positionMs >= 0 && cur() === "Alpha", 20), JSON.stringify({ t: cur(), w: s.state.waiting, ms: s.state.positionMs })); await wait(3000);
-    sim("io", id, "screenshot", `${shots}/${tag}-playing.png`);
-    sim("launch", id, "com.apple.Preferences"); console.log("   hidden while playing", cur()); await wait(24000); sim("io", id, "screenshot", `${shots}/${tag}-hidden.png`);
+    shoot(id, `${tag}-playing`);
+    sim("launch", id, "com.apple.Preferences"); console.log("   hidden while playing", cur()); await wait(24000); shoot(id, `${tag}-hidden`);
     sim("launch", id, "app.saaj"); await wait(6000);
     const at = s.state.positionMs + (s.state.playing ? s.now ? Date.now() - s.state.at : 0 : 0);
     ok(`${tag}: played on while hidden, then caught up`, s.state.playing && !s.state.waiting && ["Bravo", "Charlie"].includes(cur()), JSON.stringify({ t: cur(), playing: s.state.playing, waiting: s.state.waiting, ms: Math.round(at), at: s.state.activeId === phone()?.id }));
-    send({ type: "pause" }); await wait(1500); ok(`${tag}: pause from another device`, !s.state.playing); sim("io", id, "screenshot", `${shots}/${tag}-back.png`);
-  } else sim("io", id, "screenshot", `${shots}/${tag}-stuck.png`);
+    send({ type: "pause" }); await wait(1500); ok(`${tag}: pause from another device`, !s.state.playing); shoot(id, `${tag}-back`);
+  } else shoot(id, `${tag}-stuck`);
   ws.close();
   try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "3m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
   sim("shutdown", id);
 }
-for (const t of [duo, plain].filter(Boolean)) await run(t).catch((e) => ok(t.name, false, e.message.slice(0, 400)));
+for (const t of [duo, plain].filter(Boolean)) await run(t).catch((e) => ok(t.name, false, e.message.slice(0, 900)));
 process.exit(bad ? 1 : 0);
