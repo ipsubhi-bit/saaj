@@ -45,7 +45,7 @@ function ytRows(j: any, musicOnly = true, searched = ""): Row[] {
 const PARTS = "snippet,contentDetails,statistics,status,topicDetails";
 const ytVideos = async (env: Env, ids: string[], musicOnly = true, searched = "") => (ids.length ? ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, id: ids.slice(0, 50).join(",") })), musicOnly, searched) : []);
 /** YouTube allows 100 new searches a day for everyone together, so one person can use at most 40. Repeats come from the cache. */
-export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s3:${q}`, 7 * 864e5, async () => {
+export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s4:${q}`, 7 * 864e5, async () => {
   if (!(await allow(env, `yts:${user}`, 40, 864e5))) throw new Error("saaj-limit");
   const j = await getJson(ytUrl(env, "search", { part: "id", type: "video", videoCategoryId: "10", videoEmbeddable: "true", maxResults: "25", q }));
   return ytVideos(env, j.items.map((i: any) => i.id.videoId), true, q);
