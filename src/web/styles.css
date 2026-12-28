@@ -53,3 +53,4 @@ dialog{border:0;padding:0;margin:auto;background:var(--bg);color:var(--text);wid
 @media(max-width:1180px){.weave{grid-template-columns:repeat(3,minmax(0,1fr))}.weave>:nth-child(n+7){display:none}.app{grid-template-columns:372px minmax(0,1fr)}.stage{padding-inline:16px}.browse nav,.browse main{padding-inline:26px}}
 .bar{margin:16px 0}
 .found{margin-top:26px}
+.bar.pair{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.bar.pair .act{width:auto;border:1px solid currentColor;border-radius:99px;padding:10px 20px;min-height:44px}

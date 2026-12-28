@@ -15,10 +15,13 @@ export async function cached<T>(env: Env, key: string, ttlMs: number, make: () =
   await env.DB.prepare("INSERT OR REPLACE INTO cache VALUES (?,?,?)").bind(key, JSON.stringify(value), Date.now() + ttlMs).run();
   return value;
 }
-export async function save(env: Env, rows: Row[]) {
-  if (!rows.length) return;
-  const st = env.DB.prepare("INSERT INTO tracks (id,source,title,artist,artist_id,art,tags,url,duration_ms,popularity,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,artist=excluded.artist,artist_id=excluded.artist_id,art=excluded.art,tags=CASE WHEN excluded.tags='' THEN tags ELSE excluded.tags END,duration_ms=excluded.duration_ms,popularity=excluded.popularity,updated=excluded.updated");
-  await env.DB.batch(rows.map((r) => st.bind(r.id, r.source, r.title, r.artist, r.artist_id, r.art, r.tags, r.url, r.duration_ms, r.popularity, Date.now())));
+/** Saves songs and lines up their channels for the collector. Unchanged songs are skipped, because the database allows only so many writes a day. */
+export async function save(env: Env, rows: Row[], turn = 4000): Promise<number> {
+  if (!rows.length) return 0;
+  const st = env.DB.prepare("INSERT INTO tracks (id,source,title,artist,artist_id,art,tags,url,duration_ms,popularity,updated) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,artist=excluded.artist,artist_id=coalesce(excluded.artist_id,artist_id),art=excluded.art,tags=CASE WHEN excluded.tags='' THEN tags ELSE excluded.tags END,duration_ms=excluded.duration_ms,popularity=excluded.popularity,updated=excluded.updated WHERE tracks.updated<excluded.updated-432000000 OR tracks.title<>excluded.title OR tracks.artist<>excluded.artist");
+  const channels = [...new Set(rows.flatMap((r) => (r.source === "yt" && r.artist_id?.startsWith("UC") ? ["UU" + r.artist_id.slice(2)] : [])))], line = env.DB.prepare("INSERT OR IGNORE INTO crawl (id,turn) VALUES (?,?)");
+  const done = await env.DB.batch([...rows.map((r) => st.bind(r.id, r.source, r.title, r.artist, r.artist_id, r.art, r.tags, r.url, r.duration_ms, r.popularity, Date.now())), ...channels.map((c) => line.bind(c, turn))]);
+  return (done ?? []).reduce((n, r) => n + (r.meta?.rows_written ?? 0), 0);
 }
 async function getJson(url: string, headers?: HeadersInit): Promise<any> {
   const r = await fetch(url, { headers });
@@ -43,7 +46,9 @@ function ytRows(j: any, musicOnly = true, searched = ""): Row[] {
   });
 }
 const PARTS = "snippet,contentDetails,statistics,status,topicDetails";
-const ytVideos = async (env: Env, ids: string[], musicOnly = true, searched = "") => (ids.length ? ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, id: ids.slice(0, 50).join(",") })), musicOnly, searched) : []);
+/** Leaves out long descriptions, which Saaj never uses. */
+const FIELDS = "items(id,snippet(title,channelTitle,channelId,categoryId,tags),contentDetails/duration,statistics/viewCount,status/embeddable,topicDetails/topicCategories)";
+export const ytVideos = async (env: Env, ids: string[], musicOnly = true, searched = "") => (ids.length ? ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, fields: FIELDS, id: ids.slice(0, 50).join(",") })), musicOnly, searched) : []);
 /** YouTube allows 100 new searches a day for everyone together, so one person can use at most 40. Repeats come from the cache. */
 export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s4:${q}`, 7 * 864e5, async () => {
   if (!(await allow(env, `yts:${user}`, 40, 864e5))) throw new Error("saaj-limit");
@@ -57,6 +62,29 @@ export const ytArtist = (env: Env, channel: string) => cached(env, `yt:a2:${chan
 });
 export const ytChart = (env: Env, region: string) => cached(env, `yt:c2:${region}`, 6 * 3600e3, async () =>
   ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, chart: "mostPopular", videoCategoryId: "10", regionCode: region, maxResults: "50" }))));
+
+/** One page of a playlist (1 unit), and one page of a country's music chart (1 unit). */
+export async function ytPlaylistPage(env: Env, id: string, page = "") {
+  const j = await getJson(ytUrl(env, "playlistItems", { part: "contentDetails", fields: "nextPageToken,items/contentDetails/videoId", maxResults: "50", playlistId: id, ...(page ? { pageToken: page } : {}) }));
+  return { ids: (j.items ?? []).map((i: any) => i.contentDetails.videoId) as string[], next: (j.nextPageToken ?? "") as string };
+}
+export async function ytChartPage(env: Env, region: string, page = "") {
+  const j = await getJson(ytUrl(env, "videos", { part: PARTS, fields: "nextPageToken," + FIELDS, chart: "mostPopular", videoCategoryId: "10", regionCode: region, maxResults: "50", ...(page ? { pageToken: page } : {}) }));
+  return { rows: ytRows(j), next: (j.nextPageToken ?? "") as string };
+}
+/** The list in a pasted YouTube playlist link. Personal mixes (RD…) and private lists (WL, LL) cannot be read. */
+export function playlistId(text: string) {
+  try { const u = new URL(text), l = u.searchParams.get("list") ?? ""; return /(^|\.)youtube\.com$|^youtu\.be$/.test(u.hostname) && /^(PL|UU|FL|OLAK5uy_)[\w-]{10,}$/.test(l) ? l : ""; } catch { return ""; }
+}
+export async function readPlaylist(env: Env, id: string) {
+  let next = "", ids: string[] = [];
+  do { const p = await ytPlaylistPage(env, id, next); ids.push(...p.ids); next = p.next; } while (next && ids.length < 200);
+  ids = [...new Set(ids)];
+  const [info, ...rows] = await Promise.all([getJson(ytUrl(env, "playlists", { part: "snippet", fields: "items/snippet/title", id })), ...[0, 50, 100, 150].map((i) => ytVideos(env, ids.slice(i, i + 50), false))]);
+  // Longer lists carry on being collected in the background, first in line.
+  if (next) await env.DB.prepare("INSERT INTO crawl (id,page,pages,turn) VALUES (?,?,4,4) ON CONFLICT(id) DO NOTHING").bind(id, next).run();
+  return { name: String(info.items?.[0]?.snippet?.title ?? "YouTube playlist").slice(0, 80), rows: (rows as Row[][]).flat(), more: !!next };
+}
 
 /* ---------- SoundCloud API ---------- */
 export const hasSc = (env: Env) => !!(env.SOUNDCLOUD_CLIENT_ID && env.SOUNDCLOUD_CLIENT_SECRET);

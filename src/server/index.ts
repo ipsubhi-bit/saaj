@@ -3,15 +3,15 @@ import type { Track } from "../shared/player";
 import { allow, createSession, hashPassword, randomHex, readSession, same, sha } from "./auth";
 import type { Env } from "./env";
 import { type Like, type Play, buildProfile, rank } from "./recommend";
-import { type Row, hasSc, resolveLink, save, scRelated, ytArtist, ytChart } from "./sources";
-import { type Found, searchKey, searchServices } from "./search";
+import { collect } from "./collect";
+import { type Row, hasSc, playlistId, readPlaylist, resolveLink, save, scRelated, ytArtist, ytChart } from "./sources";
+import { COLS, type Found, enough, searchHere, searchKey, searchServices } from "./search";
 export { PlayerRoom } from "./room";
 
 type User = { id: string; email: string; session: string };
 const app = new Hono<{ Bindings: Env; Variables: { user: User } }>();
 const out = (r: Row & { why?: string }): Track => ({ id: r.id, source: r.source, title: r.title, artist: r.artist, art: r.art, url: r.url, durationMs: r.duration_ms, ...(r.why ? { why: r.why } : {}) });
 const quiet = async (p: Promise<Row[]>) => { try { return await p; } catch (e) { console.warn(String(e)); return []; } };
-const COLS = "t.id,t.source,t.title,t.artist,t.artist_id,t.art,t.tags,t.url,t.duration_ms,t.popularity";
 const body = async (c: any): Promise<any> => (await c.req.json().catch(() => null)) ?? {};
 const ip = (c: any) => c.req.header("cf-connecting-ip") ?? "local";
 
@@ -80,20 +80,24 @@ app.post("/api/link/create", async (c) => {
 app.get("/api/search", async (c) => {
   const q = (c.req.query("q") ?? "").trim().slice(0, 200);
   if (!q) return c.json({ tracks: [], live: true });
+  const list = c.env.YOUTUBE_API_KEY ? playlistId(q) : "";
+  if (list) {
+    const p = await readPlaylist(c.env, list).catch((e) => { console.warn(String(e)); return null; });
+    if (p) { await save(c.env, p.rows); return c.json({ tracks: p.rows.map(out), live: true, playlist: { name: p.name, more: p.more } }); }
+  }
   if (/^https:\/\//.test(q)) {
     const r = await resolveLink(c.env, q).catch(() => null);
     if (r) await save(c.env, [r]);
     return c.json({ tracks: r ? [out(r)] : [], live: true });
   }
-  const k = searchKey(q);
-  // ?live=1 asks YouTube and SoundCloud. Without it only songs already in Saaj are searched, which is instant and free.
-  if (c.req.query("live")) {
-    const r = await searchServices(c.env, c.get("user").id, k), show = (f: Found) => ({ on: f.on, tracks: f.rows.map(out), problem: f.problem });
+  const k = searchKey(q), u = c.get("user").id, live = c.req.query("live");
+  // ?live=1 asks YouTube and SoundCloud, unless Saaj's own collection already has it. ?live=all always asks.
+  if (live) {
+    if (live !== "all" && c.env.YOUTUBE_API_KEY && enough(await searchHere(c.env, u, k), k)) return c.json({ saved: true, youtube: { on: true, tracks: [] }, soundcloud: { on: hasSc(c.env), tracks: [] } });
+    const r = await searchServices(c.env, u, k), show = (f: Found) => ({ on: f.on, tracks: f.rows.map(out), problem: f.problem });
     return c.json({ youtube: show(r.youtube), soundcloud: show(r.soundcloud) });
   }
-  const words = k.split(" ").slice(0, 8), like = words.map((w) => `%${w.replace(/[\\%_]/g, "\\$&")}%`);
-  const local = await c.env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE (t.owner IS NULL OR t.owner=?) ${words.map(() => "AND lower(t.title||' '||t.artist||' '||t.tags) LIKE ? ESCAPE '\\'").join(" ")} ORDER BY t.owner IS NULL, t.popularity DESC LIMIT 20`).bind(c.get("user").id, ...like).all<Row>();
-  return c.json({ tracks: local.results.map(out), live: !!c.env.YOUTUBE_API_KEY || hasSc(c.env) });
+  return c.json({ tracks: (await searchHere(c.env, u, k)).map(out), live: !!c.env.YOUTUBE_API_KEY || hasSc(c.env) });
 });
 
 /* ---------- the listener's own files: details only, never audio ---------- */
@@ -114,6 +118,8 @@ app.post("/api/plays", async (c) => {
   const b = await body(c), dur = Math.min(864e5, Math.max(0, Number(b.durationMs) || 0)), ms = Math.min(dur || 864e5, Math.max(0, Number(b.listenedMs) || 0));
   if (ms < 2000) return c.json({ ok: true });
   await c.env.DB.prepare("INSERT INTO plays (user_id,track_id,listened_ms,duration_ms,at) SELECT ?1,id,?2,?3,?4 FROM tracks WHERE id=?5 AND (owner IS NULL OR owner=?1)").bind(c.get("user").id, Math.round(ms), Math.round(dur), Date.now(), String(b.trackId)).run();
+  // Songs by artists people really listen to are collected before others.
+  if (ms > 30_000) await c.env.DB.prepare("UPDATE crawl SET turn=2000+pages WHERE id=(SELECT 'UU'||substr(artist_id,3) FROM tracks WHERE id=? AND source='yt') AND turn BETWEEN 4000 AND 9999").bind(String(b.trackId)).run();
   return c.json({ ok: true });
 });
 app.post("/api/likes", async (c) => {
@@ -145,10 +151,11 @@ async function pool(env: Env, user: string, seeds: Row[], tags: string[], region
   await save(env, [...new Map(found.map((r) => [r.id, r])).values()]);
   const db = await env.DB.batch<Row>([
     env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE t.owner IS NULL ORDER BY t.popularity DESC LIMIT 250`),
-    env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE t.owner IS NULL ORDER BY random() LIMIT 150`),
+    // Jumps to random places instead of shuffling the whole collection, which would read every song.
+    ...Array.from({ length: 5 }, () => env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE t.rowid>=(SELECT abs(random())%((SELECT max(rowid) FROM tracks)+1)) AND t.owner IS NULL LIMIT 30`)),
     env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE t.owner=? ORDER BY random() LIMIT 200`).bind(user),
     ...seeds.slice(0, 5).map((s) => env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE t.artist=? AND (t.owner IS NULL OR t.owner=?) LIMIT 40`).bind(s.artist, user)),
-    ...tags.slice(0, 5).map((t) => env.DB.prepare(`SELECT ${COLS} FROM tracks t WHERE instr(','||t.tags||',', ','||?||',')>0 AND (t.owner IS NULL OR t.owner=?) ORDER BY t.popularity DESC LIMIT 80`).bind(t, user)),
+    ...tags.slice(0, 5).map((t) => env.DB.prepare(`SELECT ${COLS} FROM (SELECT rowid AS r FROM song_index WHERE song_index MATCH ? LIMIT 500) x JOIN tracks t ON t.rowid=x.r ORDER BY t.popularity DESC LIMIT 80`).bind(`tags:"${t.replaceAll('"', "")}"`)),
   ]);
   const all = new Map(found.map((r) => [r.id, r]));
   for (const x of db) for (const r of x.results) if (!all.has(r.id)) all.set(r.id, r);
@@ -201,9 +208,10 @@ app.get("/api/library", async (c) => {
   });
 });
 app.post("/api/playlists", async (c) => {
-  const name = String((await body(c)).name ?? "").trim().slice(0, 80), id = crypto.randomUUID();
+  const b = await body(c), name = String(b.name ?? "").trim().slice(0, 80), id = crypto.randomUUID();
   if (!name) return c.json({ error: "Give the playlist a name." }, 400);
-  await c.env.DB.prepare("INSERT INTO playlists VALUES (?,?,?,?)").bind(id, c.get("user").id, name, Date.now()).run();
+  const ids = Array.isArray(b.trackIds) ? b.trackIds.slice(0, 200).map(String) : [], now = Date.now(), add = c.env.DB.prepare("INSERT OR IGNORE INTO playlist_tracks SELECT ?1,id,?2 FROM tracks WHERE id=?3 AND (owner IS NULL OR owner=?4)");
+  await c.env.DB.batch([c.env.DB.prepare("INSERT INTO playlists VALUES (?,?,?,?)").bind(id, c.get("user").id, name, now), ...ids.map((t: string, i: number) => add.bind(id, now + i, t, c.get("user").id))]);
   return c.json({ id, name });
 });
 app.delete("/api/playlists/:id", async (c) => {
@@ -223,4 +231,4 @@ app.delete("/api/playlists/:id/tracks/:track", async (c) => {
   return c.json({ ok: true });
 });
 app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
-export default app;
+export default { fetch: app.fetch, scheduled: (_: ScheduledController, env: Env, ctx: ExecutionContext) => ctx.waitUntil(collect(env)) } satisfies ExportedHandler<Env>;

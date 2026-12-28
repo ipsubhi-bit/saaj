@@ -27,7 +27,7 @@ const KEYS = { YOUTUBE_API_KEY: "k", SOUNDCLOUD_CLIENT_ID: "i", SOUNDCLOUD_CLIEN
 it("asks both services, keeps them apart, and saves what it finds", async () => {
   const { env, saved } = fakeEnv(KEYS); net(world);
   const r = await searchServices(env, "u", "numb");
-  expect(r.youtube.rows.map((x) => x.id)).toEqual(["yt:aaaaaaaaaaa"]); expect(r.soundcloud.rows.map((x) => x.id)).toEqual(["sc:77"]); expect(saved).toHaveLength(2);
+  expect(r.youtube.rows.map((x) => x.id)).toEqual(["yt:aaaaaaaaaaa"]); expect(r.soundcloud.rows.map((x) => x.id)).toEqual(["sc:77"]); expect(saved).toHaveLength(3); // two songs, and the channel to collect from later
 });
 it("adds an artist's other songs when the artist is what was searched", async () => {
   const { env } = fakeEnv(KEYS); net(world);

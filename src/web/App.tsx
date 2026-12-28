@@ -134,7 +134,7 @@ function Main() {
         </nav>
         <main>
           {tab === "listen" && <Listen {...list} />}
-          {tab === "search" && <Search {...list} q={query} setQ={setQuery} />}
+          {tab === "search" && <Search refresh={refresh} {...list} q={query} setQ={setQuery} />}
           {tab === "library" && <LibraryView {...list} lib={lib} refresh={refresh} say={say} />}
         </main>
       </div>
@@ -198,24 +198,25 @@ function Listen(p: ListProps) {
 }
 
 type Service = { on: boolean; tracks: Track[]; problem?: string };
-type Live = { q: string; youtube: Service; soundcloud: Service };
+type Live = { q: string; youtube: Service; soundcloud: Service; saved?: boolean };
+type Here = { q: string; tracks: Track[]; playlist?: { name: string; more: boolean } };
 /** Shows songs already in Saaj at once, then YouTube and SoundCloud as soon as typing stops or Enter is pressed. */
-function Search({ q, setQ, ...p }: ListProps & { q: string; setQ: (s: string) => void }) {
-  const [local, setLocal] = useState<{ q: string; tracks: Track[] } | null>(null), [live, setLive] = useState<Live | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
+function Search({ q, setQ, refresh, ...p }: ListProps & { q: string; setQ: (s: string) => void; refresh: () => void }) {
+  const [local, setLocal] = useState<Here | null>(null), [kept, setKept] = useState(""), [live, setLive] = useState<Live | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const text = q.trim(), link = /^https:\/\//i.test(text), latest = useRef(""), asked = useRef("");
   latest.current = text;
-  const go = (s: string) => {
-    if (s.length < 2 || asked.current === s) return;
+  const go = (s: string, all = false) => {
+    if (s.length < 2 || (asked.current === s && !all)) return;
     asked.current = s; setBusy(true); setError("");
     const mineNow = () => latest.current === s;
-    api(`/search?live=1&q=${encodeURIComponent(s)}`).then((r) => mineNow() && setLive({ q: s, ...r })).catch((e) => { if (mineNow()) { setError(e.message); asked.current = ""; } }).finally(() => mineNow() && setBusy(false));
+    api(`/search?live=${all ? "all" : 1}&q=${encodeURIComponent(s)}`).then((r) => mineNow() && setLive({ q: s, ...r })).catch((e) => { if (mineNow()) { setError(e.message); asked.current = ""; } }).finally(() => mineNow() && setBusy(false));
   };
   useEffect(() => {
     setError("");
     if (!text) { setLocal(null); setLive(null); setBusy(false); asked.current = ""; return; }
     if (asked.current !== text) asked.current = "";
     setBusy(live?.q !== text);
-    const a = setTimeout(() => api(`/search?q=${encodeURIComponent(text)}`).then((r) => { if (latest.current === text) { setLocal({ q: text, tracks: r.tracks }); if (link) setBusy(false); } }).catch((e) => latest.current === text && setError(e.message)), link ? 0 : 200);
+    const a = setTimeout(() => api(`/search?q=${encodeURIComponent(text)}`).then((r) => { if (latest.current === text) { setLocal({ q: text, tracks: r.tracks, playlist: r.playlist }); if (link) setBusy(false); } }).catch((e) => latest.current === text && setError(e.message)), link ? 0 : 200);
     // YouTube allows few searches a day, so wait for a real pause instead of asking on every letter.
     const b = link ? 0 : setTimeout(() => (live?.q === text ? setBusy(false) : go(text)), 900);
     return () => { clearTimeout(a); clearTimeout(b); };
@@ -236,10 +237,13 @@ function Search({ q, setQ, ...p }: ListProps & { q: string; setQ: (s: string) =>
       {off.length > 0 && <p className="quiet">{off.join(" and ")} search isn't switched on for this server yet, so only songs already in Saaj show. Pasted links work.</p>}
       {!busy && !error && text && !here.length && !seen.size && (link || now) && <p className="quiet">{link ? "That link didn't lead to a song." : "No songs found. Try fewer words, or paste a link."}</p>}
     </div>
+    {link && local?.q === text && local.playlist && <div className="bar pair"><button className="primary" onClick={() => p.play(here)}>Play all</button><button className="act" disabled={kept === text} onClick={() => { setKept(text); api("/playlists", { name: local.playlist!.name, trackIds: here.map((t) => t.id) }).then(refresh).catch((e) => { setKept(""); setError(e.message); }); }}>{kept === text ? "Saved in your library" : "Save as playlist"}</button></div>}
+    {link && local?.q === text && local.playlist?.more && <p className="quiet">Here are the first {here.length} songs. Saaj is collecting the rest, and they'll show up in search.</p>}
     {part("Your files", own)}
     {now && part("YouTube", now.youtube.tracks)}
     {now && part("SoundCloud", now.soundcloud.tracks)}
-    {part(link ? "From your link" : "Already in Saaj", rest)}
+    {part(link ? local?.playlist?.name ?? "From your link" : seen.size ? "Also in Saaj" : "Songs", rest)}
+    {now?.saved && <div className="bar pair"><button className="act" onClick={() => go(text, true)}>Search all of YouTube</button></div>}
   </>;
 }
 
