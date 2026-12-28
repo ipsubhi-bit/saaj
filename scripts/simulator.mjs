@@ -56,10 +56,10 @@ async function run(type) {
     // Every song is 16 s, so the music played must match the time that really passed: nothing skipped, stopped or restarted.
     const look = () => { const at = s.state.positionMs + (s.state.playing && !s.state.waiting ? Date.now() - s.state.at : 0); return { played: s.state.index * 16 + at / 1000, passed: (Date.now() - began) / 1000, t: cur(), playing: s.state.playing, waiting: s.state.waiting, ms: Math.round(at) }; };
     // Shared Macs can be slow, so wait for the result instead of guessing how long it takes.
-    const caught = await until(() => { const l = look(); return l.playing && !l.waiting && s.state.index > 0 && Math.abs(l.played - l.passed) < 4; }, 30);
+    const caught = await until(() => { const l = look(); return l.playing && !l.waiting && s.state.index > 0 && l.ms < 16500 && Math.abs(l.played - l.passed) < 4; }, 30);
     ok(`${tag}: played on while hidden, then caught up`, caught, JSON.stringify(look()));
     const sent = Date.now(); send({ type: "pause" });
-    const stopped = await until(() => !s.state.playing, 15), took = Date.now() - sent; await wait(3000);
+    const stopped = await until(() => !s.state.playing, 15), took = Date.now() - sent; await wait(5000);
     ok(`${tag}: pause from another device, and it stays paused`, stopped && !s.state.playing, took + " ms"); shoot(id, `${tag}-back`);
     // YouTube has to stop while it cannot be seen, and the phone's own songs take over. Shared Macs are sometimes refused by YouTube, so that alone is not a failure.
     const yt = (await post("/home", null, token)).shelves?.flatMap((x) => x.tracks).filter((t) => t.source === "yt").slice(0, 5) ?? [];

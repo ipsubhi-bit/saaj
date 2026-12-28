@@ -62,15 +62,19 @@ export async function soundcloud(host: HTMLElement, on: Hooks): Promise<Player> 
 /** Songs stored on this device: the Android app's own player (which keeps going in the background), or an audio element on Windows. */
 export async function myFiles(_host: HTMLElement, on: Hooks): Promise<Player> {
   if (native) {
-    let ms = 0, dur = 0, at = 0, going = false, vol = 80, turn = 0;
+    let ms = 0, dur = 0, at = 0, going = false, vol = 80, turn = 0, heldAt = 0;
+    // The app may still be finishing what it did behind a locked screen when a pause reaches it. Until it reports
+    // silence, a "playing" from it is old news, not someone pressing play: ask again rather than start the music.
+    const hold = () => { heldAt = performance.now(); native!.send({ t: "pause" }); };
     native.on((m) => {
       if (m.t !== "state" || m.turn !== turn) return;
+      if (heldAt) { if (!m.playing) heldAt = 0; else if (performance.now() - heldAt < 15_000) { native!.send({ t: "pause" }); return; } else heldAt = 0; }
       ms = m.ms; dur = m.durationMs || dur; at = performance.now(); const was = going; going = m.playing;
       if (m.ended) on.ended(); else if (m.error) on.failed(false); else if (going && !was) on.playing(); else if (!going && was && !m.buffering) on.paused();
     });
     return {
-      load(t, from, play) { const uri = mine.uri(t.id); turn++; going = false; ms = from; dur = t.durationMs; at = performance.now(); if (!uri) return void setTimeout(() => on.failed(true)); native!.send({ t: "load", turn, uri, ms: from, play, title: t.title, artist: t.artist }); native!.send({ t: "volume", value: vol }); },
-      play: () => native!.send({ t: "play" }), pause: () => native!.send({ t: "pause" }), seek: (v) => { ms = v; at = performance.now(); native!.send({ t: "seek", ms: v }); }, volume: (v) => { vol = v; native!.send({ t: "volume", value: v }); },
+      load(t, from, play) { const uri = mine.uri(t.id); turn++; going = false; heldAt = play ? 0 : performance.now(); ms = from; dur = t.durationMs; at = performance.now(); if (!uri) return void setTimeout(() => on.failed(true)); native!.send({ t: "load", turn, uri, ms: from, play, title: t.title, artist: t.artist }); native!.send({ t: "volume", value: vol }); },
+      play: () => { heldAt = 0; native!.send({ t: "play" }); }, pause: hold, seek: (v) => { ms = v; at = performance.now(); native!.send({ t: "seek", ms: v }); }, volume: (v) => { vol = v; native!.send({ t: "volume", value: v }); },
       get ms() { return going ? ms + performance.now() - at : ms; }, get durationMs() { return dur; },
     };
   }

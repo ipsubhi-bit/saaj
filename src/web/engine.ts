@@ -118,12 +118,14 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
       if (!sync.snap.online) return; stop();
       const s = sync.snap.state, other = s.activeId && s.activeId !== sync.deviceId && s.playing;
       if (other) { native!.send({ t: "settled" }); native!.send({ t: "pause" }); return; }
+      // Another device pressed pause while this page was asleep: catch up with the song, but stay paused. An online song is paused by leaving the app, so that does not count.
+      const playing = m.playing && !(s.activeId === sync.deviceId && !s.playing && current(s)?.source === "me");
       if (s.activeId !== sync.deviceId) sync.send({ type: "transfer", deviceId: sync.deviceId });
-      if (current(s)?.qid === m.qid && m.qid === qid) { sync.send({ type: m.playing ? "play" : "pause" }); sync.send({ type: "seek", ms: m.ms }); native!.send({ t: "settled" }); }
+      if (current(s)?.qid === m.qid && m.qid === qid) { sync.send({ type: playing ? "play" : "pause" }); sync.send({ type: "seek", ms: m.ms }); native!.send({ t: "settled" }); if (!playing) live?.pause(); }
       else {
         const extra = m.qid.startsWith(LOOSE) && mine.get().tracks.find((x) => LOOSE + x.id === m.qid);
         if (extra) { sync.send({ type: "playNext", tracks: [extra] }); sync.send({ type: "next" }); } else sync.send({ type: "jump", qid: m.qid });
-        if (!m.playing) setTimeout(() => sync.send({ type: "pause" }), 1500);
+        if (!playing) setTimeout(() => sync.send({ type: "pause" }), 1500);
       }
     });
   };
