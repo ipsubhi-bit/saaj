@@ -39,12 +39,15 @@ async function run(type) {
     const began = Date.now(); ok(`${tag}: another device starts music on it`, await until(() => s.state.playing && !s.state.waiting && s.state.positionMs >= 0 && cur() === "Alpha", 20), JSON.stringify({ t: cur(), w: s.state.waiting, ms: s.state.positionMs })); await wait(3000);
     shoot(id, `${tag}-playing`);
     sim("launch", id, "com.apple.Preferences"); console.log("   hidden while playing", cur()); await wait(24000); shoot(id, `${tag}-hidden`);
-    sim("launch", id, "app.saaj"); await wait(6000);
-    const at = s.state.positionMs + (s.state.playing ? s.now ? Date.now() - s.state.at : 0 : 0);
+    sim("launch", id, "app.saaj");
     // Every song is 16 s, so the music played must match the time that really passed: nothing skipped, stopped or restarted.
-    const played = s.state.index * 16 + at / 1000, passed = (Date.now() - began) / 1000;
-    ok(`${tag}: played on while hidden, then caught up`, s.state.playing && !s.state.waiting && s.state.index > 0 && Math.abs(played - passed) < 4, JSON.stringify({ played, passed, t: cur(), playing: s.state.playing, waiting: s.state.waiting, ms: Math.round(at), at: s.state.activeId === phone()?.id }));
-    send({ type: "pause" }); await wait(1500); ok(`${tag}: pause from another device`, !s.state.playing); shoot(id, `${tag}-back`);
+    const look = () => { const at = s.state.positionMs + (s.state.playing && !s.state.waiting ? Date.now() - s.state.at : 0); return { played: s.state.index * 16 + at / 1000, passed: (Date.now() - began) / 1000, t: cur(), playing: s.state.playing, waiting: s.state.waiting, ms: Math.round(at) }; };
+    // Shared Macs can be slow, so wait for the result instead of guessing how long it takes.
+    const caught = await until(() => { const l = look(); return l.playing && !l.waiting && s.state.index > 0 && Math.abs(l.played - l.passed) < 4; }, 30);
+    ok(`${tag}: played on while hidden, then caught up`, caught, JSON.stringify(look()));
+    const sent = Date.now(); send({ type: "pause" });
+    const stopped = await until(() => !s.state.playing, 15), took = Date.now() - sent; await wait(3000);
+    ok(`${tag}: pause from another device, and it stays paused`, stopped && !s.state.playing, took + " ms"); shoot(id, `${tag}-back`);
   } else shoot(id, `${tag}-stuck`);
   ws.close();
   try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "3m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
