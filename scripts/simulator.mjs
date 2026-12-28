@@ -5,7 +5,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 const [app, shots, only = ""] = process.argv.slice(2), base = "http://localhost:8787", wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: slow, env: { ...process.env, ...extra } }).trim();
 let extra = {}, bad = 0, slow = 240_000; mkdirSync(shots, { recursive: true });
-const ok = (n, v, x = "") => { console.log(v ? "PASS" : "FAIL", n, x); if (!v) bad++; };
+// Each result is also saved on the commit at once: GitHub throws the log away when one of these Macs hangs.
+const { GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SHA } = process.env, saved = [];
+const ok = (n, v, x = "") => {
+  console.log(v ? "PASS" : "FAIL", n, x); if (!v) bad++;
+  if (GH_TOKEN) saved.push(fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}`, { method: "POST", headers: { authorization: `Bearer ${GH_TOKEN}`, accept: "application/vnd.github+json" }, body: JSON.stringify({ state: v ? "success" : "failure", context: n.slice(0, 200), description: String(x).slice(0, 139) }) }).catch(() => {}));
+};
 const until = async (f, s = 25) => { for (let i = 0; i < s * 4; i++) { if (f()) return true; await wait(250); } return false; };
 const NAMES = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"];
 const tone = (hz, sec) => { const n = 22050 * sec, b = Buffer.alloc(44 + n * 2); b.write("RIFF"); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(22050, 24); b.writeUInt32LE(44100, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(2500 * Math.sin((2 * Math.PI * hz * i) / 22050), 44 + i * 2); return b; };
@@ -73,4 +78,5 @@ async function run(type) {
   sim("shutdown", id);
 }
 for (const t of [duo, plain].filter((t) => t?.name.includes(only))) await run(t).catch((e) => ok(t.name, false, e.message.slice(0, 900)));
+await Promise.all(saved);
 process.exit(bad ? 1 : 0);

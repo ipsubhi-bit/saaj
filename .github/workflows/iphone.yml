@@ -1,6 +1,6 @@
 name: iPhone app
 on: { workflow_dispatch: {}, push: { paths: ["ios/**", "scripts/simulator.mjs", ".github/workflows/iphone.yml"] } }
-permissions: { contents: read }
+permissions: { contents: read, statuses: write }
 jobs:
   build:
     runs-on: xcode-27
@@ -21,6 +21,7 @@ jobs:
       - run: npm ci && npm run build
       - name: Run Saaj in the simulators
         timeout-minutes: 35
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           npx wrangler d1 migrations apply saaj --local
           npx wrangler dev --port 8787 > server.log 2>&1 &
