@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Cmd, type Track, current, position } from "../shared/player";
-import { prefs, startEngine } from "./engine";
+import { prefs, sleep, startEngine } from "./engine";
 import { SeekString } from "./String";
 import { mine, shell } from "./files";
 import { watchLayout } from "./layout";
@@ -96,6 +96,8 @@ function Main() {
       <section className="stage" aria-label="Now playing">
         <header className="brand"><img src="/mark.svg" alt="" /><b>Saaj</b><span>{!online ? "Reconnecting…" : player && !here ? `Playing on ${player.name}` : ""}</span><Btn icon="down" label="Close player" className="only-mobile" onClick={() => setOpen(false)} /></header>
         <div className={`screen ${mounted ? "live" : ""} ${cur?.source ?? ""}`}>
+          {/* Beside the video, never over it: YouTube may not be covered, and may only play while it can be seen, so hiding it pauses the song. */}
+          <div className="tile-bar"><span>YouTube</span><Btn icon="video" label={bigVideo ? "Smaller video" : "Larger video"} on={bigVideo} onClick={() => { prefs.bigVideo = !bigVideo; setBigVideo(!bigVideo); }} /><Btn icon="close" label="Pause and hide video" onClick={() => send({ type: "pause" })} /></div>
           <div ref={yt} className="host" hidden={!mounted || cur?.source !== "yt"} /><div ref={sc} className="host" hidden={!mounted || cur?.source !== "sc"} /><div ref={me} hidden />
           {!mounted && (cur ? <Art t={cur} /> : <div className="empty"><Icon n="tune" /><span>Pick a song to begin</span></div>)}
         </div>
@@ -103,7 +105,6 @@ function Main() {
           {cur && <img className="mini-art" src={cur.art || "/cover.svg"} alt="" />}
           <button className="now-text" onClick={() => setOpen(true)} disabled={!cur}><strong>{cur?.title ?? "Nothing playing"}</strong><span>{cur?.artist ?? "Your queue is empty"}</span></button>
           {cur && <Btn icon="heart" label={liked(cur) ? "Unlike" : "Like"} on={liked(cur)} className="like" onClick={() => like(cur, liked(cur) ? 0 : 1)} />}
-          {cur?.source === "yt" && here && state.playing && <Btn icon="video" label={bigVideo ? "Smaller video" : "Larger video"} on={bigVideo} className="mini-video" onClick={() => { prefs.bigVideo = !bigVideo; setBigVideo(!bigVideo); }} />}
           <Btn icon={state.playing ? "pause" : "play"} label={state.playing ? "Pause" : "Play"} className="mini-play" disabled={!cur} onClick={toggle} />
           <Btn icon="next" label="Next song" className="mini-next" disabled={!cur} onClick={() => send({ type: "next" })} />
           <Btn icon={compact ? "down" : "up"} label={compact ? "Fewer controls" : "All controls"} aria-expanded={compact} className="mini-more" onClick={() => setCompact(!compact)} />
@@ -175,11 +176,13 @@ function Sheet({ title, close, children }: { title: string; close: () => void; c
 }
 
 function Account({ close, say }: { close: () => void; say: (s: string) => void }) {
-  const [code, setCode] = useState(""), [endless, setEndless] = useState(prefs.endless), [carryOn, setCarryOn] = useState(prefs.carryOn);
+  const [code, setCode] = useState(""), [endless, setEndless] = useState(prefs.endless), [carryOn, setCarryOn] = useState(prefs.carryOn), [quiet, setQuiet] = useState(prefs.incognito), [left, setLeft] = useState(sleep.left);
   return <Sheet title="Account" close={close}>
     <p className="quiet">{session.email}</p>
     <label className="field">This device's name<input defaultValue={sync.name} maxLength={40} onBlur={(e) => sync.rename(e.target.value)} /></label>
     <label className="check"><input type="checkbox" checked={endless} onChange={(e) => { prefs.endless = e.target.checked; setEndless(e.target.checked); }} />Keep playing similar songs when the queue runs low</label>
+    <label className="check"><input type="checkbox" checked={quiet} onChange={(e) => { prefs.incognito = e.target.checked; setQuiet(e.target.checked); }} />Private listening: don't remember what I play on this device</label>
+    <div className="field">Sleep timer{left > 0 && `: ${left} min left`}<div className="chips">{[0, 15, 30, 45, 60].map((m) => <button key={m} aria-pressed={m ? undefined : !left} onClick={() => { sleep.set(m); setLeft(sleep.left); say(m ? `Music pauses in ${m} minutes.` : "Sleep timer is off."); }}>{m ? `${m} min` : "Off"}</button>)}</div></div>
     {(shell === "iphone" || shell === "android") && <><label className="check"><input type="checkbox" checked={carryOn} onChange={(e) => { prefs.carryOn = e.target.checked; setCarryOn(e.target.checked); }} />Carry on with my own files when I leave Saaj during an online song</label>
       <p className="quiet">YouTube doesn't let other apps play its songs off screen. Your own files keep playing with the screen locked or another app open. For a YouTube song, choose “Play in YouTube Music” from its menu.</p></>}
     {code ? <div className="code"><output>{code}</output><p className="quiet">Enter this on the new device within 5 minutes. It works once, and it signs that device in to your account.</p></div>

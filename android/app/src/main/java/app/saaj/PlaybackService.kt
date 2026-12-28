@@ -33,6 +33,8 @@ class PlaybackService : MediaLibraryService() {
         var current = ""; var upNext: List<Pair<String, String>> = emptyList()
         /** Queue ids by address while the music carries on without the app's screen, or null while the screen is in charge. */
         var alone: Map<String, String>? = null
+        /** When the sleep timer ends, or 0. The page keeps it while open; this covers the time it is closed. */
+        var sleepAt = 0L
     }
 
     private lateinit var session: MediaLibrarySession
@@ -72,6 +74,7 @@ class PlaybackService : MediaLibraryService() {
         // The page is gone, so play through the songs it had lined up.
         val next = upNext; alone = mapOf(now.substringAfter('|') to current) + next.associate { it.second to it.first }; onButton = null
         val main = Handler(Looper.getMainLooper())
+        if (sleepAt > 0) main.postDelayed({ if (alone != null) p.pause() }, (sleepAt - System.currentTimeMillis()).coerceAtLeast(0))
         io.execute {
             val all = Songs.all(this).associateBy { it.uri.toString() }; val items = next.mapNotNull { all[it.second] }.map { Songs.item(it, FROM_APP) }
             main.post { if (alone != null) p.addMediaItems(items) }

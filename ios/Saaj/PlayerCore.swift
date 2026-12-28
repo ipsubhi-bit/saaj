@@ -12,7 +12,7 @@ import UIKit
     var send: (([String: Any]) -> Void)?
     private let player = AVPlayer()
     private var owner = Owner.page, turn = 0, playing: Song?, qid = "", upNext: [Next] = [], standby: [Next] = [], carQueue: [Song] = [], carIndex = 0
-    private var visible = true, holding = false, failed = false, watches: [NSKeyValueObservation] = [], itemWatch: NSKeyValueObservation?
+    private var visible = true, holding = false, failed = false, watches: [NSKeyValueObservation] = [], itemWatch: NSKeyValueObservation?, sleep: Task<Void, Never>?
 
     override private init() {
         super.init()
@@ -54,6 +54,10 @@ import UIKit
             upNext = songs(m)
         // Songs to start if Saaj is hidden while the page plays something that has to stay on screen. Empty when there is none.
         case "standby": standby = songs(m)
+        // The page keeps this timer too; here it covers the time the page is frozen.
+        case "sleep":
+            sleep?.cancel(); sleep = nil
+            if let ms = m["ms"] as? Double, ms > 0 { sleep = Task { try? await Task.sleep(for: .milliseconds(Int(ms))); if !Task.isCancelled, alone, owner == .page { player.pause() } } }
         case "settled": holding = false; report()
         default: break
         }

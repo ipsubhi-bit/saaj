@@ -9,17 +9,27 @@ export const prefs = {
   get bigVideo() { return localStorage.getItem("saaj.video") === "big"; }, set bigVideo(v) { localStorage.setItem("saaj.video", v ? "big" : "small"); },
   /** Leaving the app during an online song carries on with the listener's own files. */
   get carryOn() { return localStorage.getItem("saaj.carry-on") !== "off"; }, set carryOn(v) { localStorage.setItem("saaj.carry-on", v ? "on" : "off"); },
+  /** Private listening: nothing played on this device is remembered or changes suggestions. */
+  get incognito() { return localStorage.getItem("saaj.private") === "on"; }, set incognito(v) { localStorage.setItem("saaj.private", v ? "on" : "off"); },
   get endless() { return localStorage.getItem("saaj.endless") !== "off"; }, set endless(v) { localStorage.setItem("saaj.endless", v ? "on" : "off"); },
 };
 
 const RESUME_MS = 10 * 60_000, LOOSE = "file:";
+/** Pauses the music after a while, wherever it is playing. */
+let sleepAt = 0;
+export const sleep = {
+  get left() { return sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60_000)) : 0; },
+  // The phone apps get it too, for when this page is frozen or closed.
+  set(minutes: number) { sleepAt = minutes ? Date.now() + minutes * 60_000 : 0; native?.send({ t: "sleep", ms: minutes * 60_000 }); },
+};
+
 /** Makes this device's player follow the shared state whenever this is the device that should be playing. */
 export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlocked: (b: boolean) => void, say: (s: string) => void) {
   const made: Partial<Record<Track["source"], Promise<Player>>> = {};
   let live: Player | undefined, qid = "", trackId = "", cue = -1, wanted: boolean | null = null, volume = -1;
   let sounding = false, loadedAt = 0, heardMs = 0, last = performance.now(), filled = "", reported = 0, seenMs = 0, movedAt = 0, retried = "";
 
-  const flush = () => { if (trackId && heardMs > 2000) api("/plays", { trackId, listenedMs: heardMs, durationMs: live?.durationMs ?? 0 }).catch(() => {}); heardMs = 0; };
+  const flush = () => { if (trackId && heardMs > 2000 && !prefs.incognito) api("/plays", { trackId, listenedMs: heardMs, durationMs: live?.durationMs ?? 0 }).catch(() => {}); heardMs = 0; };
   const report = () => { reported = performance.now(); if (live && qid) sync.send({ type: "report", qid, ms: live.ms, durationMs: live.durationMs }); };
   const hooks = (src: Track["source"]) => {
     const ours = () => !!qid && trackId.startsWith(src);
@@ -163,6 +173,7 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
     const now = performance.now(), s = sync.snap.state;
     if (sounding && now - movedAt < 2500) heardMs += Math.min(3000, now - last);
     last = now;
+    if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; if (s.playing) { sync.send({ type: "pause" }); say("Sleep timer finished. Good night."); } }
     if (!live || s.activeId !== sync.deviceId) return;
     if (sounding && now - reported > 5000) report();
     if (wanted && !sounding && now - loadedAt > 5000 && live.ms < 500) onBlocked(true);

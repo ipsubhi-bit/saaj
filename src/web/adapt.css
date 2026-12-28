@@ -3,7 +3,7 @@
 .app{display:block;padding:0}.browse{height:100%}
 .browse nav{position:fixed;z-index:4;top:auto;bottom:calc(12px + env(safe-area-inset-bottom));left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));height:60px;padding:5px;justify-content:space-between}
 .browse main{height:100%;padding:calc(20px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 100px calc(16px + env(safe-area-inset-left));mask-image:none}
-.has-song .browse main{padding-bottom:170px}.app.showing .browse main{padding-bottom:380px}.app.showing.big-video .browse main{padding-bottom:460px}
+.has-song .browse main{padding-bottom:170px}.app.showing .browse main{padding-bottom:416px}.app.showing.big-video .browse main{padding-bottom:496px}
 .app.showing:not(.stage-open) .toast{bottom:auto;top:calc(16px + env(safe-area-inset-top))}
 .weave{grid-template-columns:repeat(2,minmax(0,1fr))}.weave>*:first-child{grid-row:auto}.weave>:nth-child(n+6){display:none}.tuner{width:100%}.tuner input{flex:1}
 dialog{width:min(520px,calc(100vw - 20px));margin-bottom:calc(10px + env(safe-area-inset-bottom));border-radius:34px}.toast{bottom:calc(150px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 32px);border-radius:24px;text-align:center}
@@ -11,15 +11,16 @@ dialog{width:min(520px,calc(100vw - 20px));margin-bottom:calc(10px + env(safe-ar
 /* The small player floats just above the tabs. */
 .app:not(.stage-open) .stage{position:fixed;z-index:4;left:calc(12px + env(safe-area-inset-left));right:calc(12px + env(safe-area-inset-right));bottom:calc(80px + env(safe-area-inset-bottom));max-width:480px;margin-inline:auto;padding:6px;border-radius:24px;overflow:visible;
   .brand{display:none}.now{margin:0;gap:2px}.now-text strong{font-size:1rem;-webkit-line-clamp:1}.now-text span{font-size:.85rem;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .mini-art{display:block;width:46px;height:46px;border-radius:14px;object-fit:cover;margin-right:10px}.mini-play,.mini-next,.mini-video,.mini-more{display:grid}.now .ib{flex:none;width:42px;height:42px}.hint{margin:0 6px 6px}
+  .mini-art{display:block;width:46px;height:46px;border-radius:14px;object-fit:cover;margin-right:10px}.mini-play,.mini-next,.mini-more{display:grid}.now .ib{flex:none;width:42px;height:42px}.hint{margin:0 6px 6px}
   /* YouTube must stay in view while it plays, at 200 by 200 or more with nothing over it, so its video floats above the bar. */
-  .screen:not(.live){display:none}.screen.live.yt{position:absolute;right:0;bottom:calc(100% + 8px);width:200px;height:200px;aspect-ratio:auto;box-shadow:0 10px 34px #0009}}
-.app:not(.stage-open):not(.showing) .stage .screen.live.yt{display:none}.app.big-video:not(.stage-open) .stage .screen.live.yt{width:100%;height:auto;aspect-ratio:16/9}
+  .screen:not(.live){display:none}.screen.live.yt{position:absolute;right:0;bottom:calc(100% + 8px);width:200px;height:auto;min-height:0;aspect-ratio:auto;border-radius:14px 14px 0 0;box-shadow:0 10px 34px #0009;.host{height:200px}}
+  .tile-bar{display:flex;align-items:center;height:36px;padding-left:12px;font-size:.85rem;color:var(--s-dim);span{flex:1}.ib{width:38px;height:36px}.ic{width:18px;height:18px}}}
+.app:not(.stage-open):not(.showing) .stage .screen.live.yt{display:none}.app.big-video:not(.stage-open) .stage .screen.live.yt{width:100%;.host{height:auto;aspect-ratio:16/9;min-height:200px}}
 .app:not(.stage-open) .stage{
   .screen.live.sc{position:absolute;width:200px;min-height:0;height:60px;aspect-ratio:auto;opacity:0;pointer-events:none;z-index:-1}}
 .app:not(.stage-open):not(.compact) .stage{:is(.controls,.output,.queue,.seek,.like){display:none}.mini-line{display:block;position:absolute;left:24px;right:24px;bottom:1px;height:2px;border-radius:2px;background:linear-gradient(var(--mari) 0 0) 0/calc(var(--p,0)*100%) no-repeat #ffffff26}}
 /* The compact player: every control in a small card, without leaving the page. */
-.app.compact:not(.stage-open) .stage{:is(.mini-play,.mini-next){display:none}.seek{margin:6px 12px 0}.controls{margin:4px 6px;padding:2px 8px}.controls .big{width:50px;height:50px}.output{margin:0 10px;padding:2px 0 4px}.queue{height:clamp(0px,calc(100dvh - 640px),190px);flex:none;overflow-y:auto;margin:0;padding:6px 10px 0}.queue h2{font-size:1rem}}
+.app.compact:not(.stage-open) .stage{:is(.mini-play,.mini-next){display:none}.seek{margin:6px 12px 0}.controls{margin:4px 6px;padding:2px 8px}.controls .big{width:50px;height:50px}.output{margin:0 10px;padding:2px 0 4px}.queue{height:clamp(0px,calc(100dvh - 676px),190px);flex:none;overflow-y:auto;margin:0;padding:6px 10px 0}.queue h2{font-size:1rem}}
 .stage-open .browse nav{display:none}
 .stage-open .stage{position:fixed;inset:0;z-index:5;border-radius:0;border:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-y:auto;--glass:color-mix(in srgb,#0a0c19 70%,transparent);
   >*{flex:none}.brand{height:52px;margin:0;padding:0 8px 0 16px}.only-mobile{display:grid}.now{margin:18px 16px 0}.now-text strong{font-size:1.8rem}.seek{margin:8px 16px 0}.controls{margin:10px 16px;padding:8px 14px}.output{margin-inline:16px}.hint{margin:8px 16px}.queue{overflow:visible;margin:0;padding:14px 16px 24px}
@@ -31,7 +32,7 @@ dialog{width:min(520px,calc(100vw - 20px));margin-bottom:calc(10px + env(safe-ar
 [data-rail=on] .browse nav{position:fixed;z-index:4;flex-direction:column;justify-content:center;top:auto;left:auto;right:calc(10px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));width:66px;height:auto;padding:5px;border-radius:33px}
 [data-rail=on] .browse nav button,[data-layout=stack] .browse nav button{flex:1;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:.76rem;padding:5px 0;margin:0;min-height:50px;width:100%}
 [data-rail=on] .browse nav .ic,[data-layout=stack] .browse nav .ic{display:block}[data-rail=on] .browse nav button{min-height:58px;border-radius:28px;flex:none}:is([data-rail=on],[data-layout=stack]) .browse nav [aria-current]{color:var(--gold)}
-[data-layout=stack][data-rail=on]{.browse main{padding-right:calc(88px + env(safe-area-inset-right))}.app:not(.stage-open) .stage{right:calc(86px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom))}.app.showing .browse main{padding-bottom:310px}.app.showing.big-video .browse main{padding-bottom:390px}.has-song .browse main{padding-bottom:100px}}
+[data-layout=stack][data-rail=on]{.browse main{padding-right:calc(88px + env(safe-area-inset-right))}.app:not(.stage-open) .stage{right:calc(86px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom))}.app.showing .browse main{padding-bottom:346px}.app.showing.big-video .browse main{padding-bottom:426px}.has-song .browse main{padding-bottom:100px}}
 
 /* ---- split: the Duo's inner screen on its side, any phone turned sideways, and a half-closed Duo held like a book ---- */
 [data-layout=split]{--hinge:12px;

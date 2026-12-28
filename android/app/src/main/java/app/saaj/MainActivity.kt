@@ -128,6 +128,7 @@ class MainActivity : ComponentActivity() {
             "upnext" -> { val a = m.getJSONArray("items"); PlaybackService.current = m.getString("qid"); PlaybackService.upNext = (0 until a.length()).map { a.getJSONObject(it).run { getString("qid") to getString("uri") } } }
             "ready" -> link.addListener({ val ids = PlaybackService.alone; val p = player
                 if (ids != null && p != null && mine()) send(JSONObject().put("t", "caught").put("qid", ids[p.currentMediaItem!!.mediaId.substringAfter('|')] ?: "").put("ms", p.currentPosition).put("playing", p.isPlaying)) }, onMain)
+            "sleep" -> PlaybackService.sleepAt = m.getLong("ms").let { if (it > 0) System.currentTimeMillis() + it else 0 }
             "settled" -> PlaybackService.alone = null
             "play" -> if (mine()) player?.play()
             "pause" -> if (mine()) player?.pause()
