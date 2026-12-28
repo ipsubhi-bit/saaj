@@ -32,8 +32,8 @@ async function getJson(url: string, headers?: HeadersInit): Promise<any> {
 /* ---------- YouTube Data API ---------- */
 const ytUrl = (env: Env, path: string, p: Record<string, string>) => `${YT}${path}?${new URLSearchParams({ ...p, key: env.YOUTUBE_API_KEY! })}`;
 const isoMs = (s: string) => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(s ?? ""); return m ? ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000 : 0; };
-function ytRows(j: any, musicOnly = true): Row[] {
-  const items: any[] = j.items ?? [], names = splitTitles(items.map((v) => ({ raw: v.snippet.title, author: v.snippet.channelTitle })));
+function ytRows(j: any, musicOnly = true, searched = ""): Row[] {
+  const items: any[] = j.items ?? [], names = splitTitles(items.map((v) => ({ raw: v.snippet.title, author: v.snippet.channelTitle })), searched);
   return items.flatMap((v: any, i) => {
     const ms = isoMs(v.contentDetails?.duration);
     if (v.status?.embeddable === false || (musicOnly && (v.snippet.categoryId !== "10" || ms < 60_000 || ms > 15 * 60_000))) return [];
@@ -43,12 +43,12 @@ function ytRows(j: any, musicOnly = true): Row[] {
   });
 }
 const PARTS = "snippet,contentDetails,statistics,status,topicDetails";
-const ytVideos = async (env: Env, ids: string[], musicOnly = true) => (ids.length ? ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, id: ids.slice(0, 50).join(",") })), musicOnly) : []);
+const ytVideos = async (env: Env, ids: string[], musicOnly = true, searched = "") => (ids.length ? ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, id: ids.slice(0, 50).join(",") })), musicOnly, searched) : []);
 /** YouTube allows 100 new searches a day for everyone together, so one person can use at most 40. Repeats come from the cache. */
-export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s2:${q}`, 7 * 864e5, async () => {
+export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s3:${q}`, 7 * 864e5, async () => {
   if (!(await allow(env, `yts:${user}`, 40, 864e5))) throw new Error("saaj-limit");
   const j = await getJson(ytUrl(env, "search", { part: "id", type: "video", videoCategoryId: "10", videoEmbeddable: "true", maxResults: "25", q }));
-  return ytVideos(env, j.items.map((i: any) => i.id.videoId));
+  return ytVideos(env, j.items.map((i: any) => i.id.videoId), true, q);
 });
 /** An artist's uploads cost 2 cheap units, where a search would use one of 100 a day. */
 export const ytArtist = (env: Env, channel: string) => cached(env, `yt:a2:${channel}`, 3 * 864e5, async () => {

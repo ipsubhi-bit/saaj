@@ -17,3 +17,8 @@ it("uses names found elsewhere in the list", () => {
   expect(splitTitles([f("Arijit Singh - Jab Talak", "iPop"), f("Tum Hi Ho (Lyrics) - Arijit Singh", "7Alfaaz"), f("Sanam Re - Arijit Singh (Lyrics)", "Bam"), f("Arijit Singh | Saanson Ko - Lyrical Video | Mannara", "Sony")]))
     .toEqual([{ title: "Jab Talak", artist: "Arijit Singh" }, { title: "Tum Hi Ho", artist: "Arijit Singh" }, { title: "Sanam Re", artist: "Arijit Singh" }, { title: "Saanson Ko", artist: "Arijit Singh" }]);
 });
+it("trusts a searched name that is credited once, but not a searched song", () => {
+  const f = (raw: string, author: string) => ({ raw, author });
+  expect(splitTitles([f("Tujhko", "Arijit Singh"), f("Arijit Singh | Saanson Ko - Lyrical Video", "Sony")], "arijit singh")[1]).toEqual({ title: "Saanson Ko", artist: "Arijit Singh" });
+  expect(splitTitles([f("Tum Hi Ho | Arijit Singh | Aashiqui 2", "Melody")], "tum hi ho")[0].title).toBe("Tum Hi Ho");
+});

@@ -26,10 +26,10 @@ export function splitTitle(raw: string, author: string, known?: Set<string>): { 
   return { title: right, artist: left };
 }
 
-/** Reads a list together: a name credited on two or more songs is a singer, which settles unclear titles in the same list. */
-export function splitTitles(list: { raw: string; author: string }[]) {
+/** Reads a list together: a name credited on two or more songs is a singer, which settles unclear titles in the same list. One is enough if that name was searched for. */
+export function splitTitles(list: { raw: string; author: string }[], searched = "") {
   const seen = new Map<string, number>();
   for (const x of list) { const a = norm(splitTitle(x.raw, x.author).artist); if (a) seen.set(a, (seen.get(a) ?? 0) + 1); }
-  const known = new Set([...seen].filter(([, n]) => n > 1).map(([a]) => a));
+  const known = new Set([...seen].filter(([a, n]) => n > 1 || a === norm(searched)).map(([a]) => a));
   return list.map((x) => splitTitle(x.raw, x.author, known));
 }
