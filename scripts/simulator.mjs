@@ -48,7 +48,8 @@ async function run(type) {
   let mine = []; for (let i = 0; i < 40 && mine.length < 7; i++) { await wait(500); mine = []; for (const n of NAMES) mine.push(...((await post("/search?q=" + n, null, token)).tracks ?? []).filter((t) => t.source === "me")); }
   ok(`${tag}: finds the phone's music`, mine.length === 7, mine.map((t) => t.title).join());
   if (phone() && mine.length) {
-    send({ type: "transfer", deviceId: phone().id }); send({ type: "set", tracks: mine, index: 0 });
+    send({ type: "transfer", deviceId: phone().id }); send({ type: "set", tracks: Array(12).fill(mine).flat(), index: 0 }); // long enough not to run out on a very slow Mac
+   
     const began = Date.now(); ok(`${tag}: another device starts music on it`, await until(() => s.state.playing && !s.state.waiting && s.state.positionMs >= 0 && cur() === "Alpha", 20), JSON.stringify({ t: cur(), w: s.state.waiting, ms: s.state.positionMs })); await wait(3000);
     shoot(id, `${tag}-playing`);
     sim("launch", id, "com.apple.Preferences"); console.log("   hidden while playing", cur()); await wait(24000); shoot(id, `${tag}-hidden`);
@@ -62,16 +63,23 @@ async function run(type) {
     const stopped = await until(() => !s.state.playing, 15), took = Date.now() - sent; await wait(5000);
     ok(`${tag}: pause from another device, and it stays paused`, stopped && !s.state.playing, took + " ms"); shoot(id, `${tag}-back`);
     // YouTube has to stop while it cannot be seen, and the phone's own songs take over. Shared Macs are sometimes refused by YouTube, so that alone is not a failure.
-    const yt = (await post("/home", null, token)).shelves?.flatMap((x) => x.tracks).filter((t) => t.source === "yt").slice(0, 5) ?? [];
-    send({ type: "set", tracks: yt, index: 0 });
-    if (await until(() => s.state.playing && !s.state.waiting && s.state.queue[s.state.index]?.source === "yt", 40)) {
-      await wait(4000); shoot(id, `${tag}-youtube`); const song = cur();
-      sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: YouTube stops when Saaj is hidden`, await until(() => !s.state.playing, 30)); await wait(20000);
+    const online = (await post("/home", null, token)).shelves?.flatMap((x) => x.tracks) ?? [], starts = async (src) => {
+      const list = online.filter((t) => t.source === src).slice(0, 5); if (!list.length) return false;
+      send({ type: "set", tracks: list, index: 0 });
+      const on = await until(() => s.state.playing && !s.state.waiting && s.state.queue[s.state.index]?.source === src, 60);
+      if (!on) { console.log("  ", src, "did not start on this Mac", JSON.stringify({ songs: list.length, fails: s.state.fails, playing: s.state.playing })); shoot(id, `${tag}-${src}-none`); }
+      return on;
+    };
+    // SoundCloud follows the same rule, so it can stand in when YouTube refuses this Mac.
+    const site = (await starts("yt")) ? "YouTube" : (await starts("sc")) ? "SoundCloud" : "";
+    if (site) {
+      await wait(4000); shoot(id, `${tag}-online`); const song = cur();
+      sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: ${site} stops when Saaj is hidden`, await until(() => !s.state.playing, 30)); await wait(20000);
       sim("launch", id, "app.saaj"); 
       // The phone's own songs take over (16 s each), so by now it must be partway through the second one.
       const took = await until(() => s.state.playing && !s.state.waiting && NAMES.includes(cur()), 40), at = s.state.positionMs + Date.now() - s.state.at, away = (Date.now() - left) / 1000, whole = Math.floor(away / 16);
-      ok(`${tag}: the phone's own songs carried on while hidden`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); await wait(3000); shoot(id, `${tag}-after-youtube`);
-    } else { console.log("   YouTube did not start on this Mac"); shoot(id, `${tag}-youtube-none`); }
+      ok(`${tag}: the phone's own songs carried on while hidden`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); await wait(3000); shoot(id, `${tag}-after-online`);
+    }
   } else shoot(id, `${tag}-stuck`);
   ws.close();
   try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "3m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
