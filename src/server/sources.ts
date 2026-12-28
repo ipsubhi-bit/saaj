@@ -1,4 +1,4 @@
-import { splitTitle } from "../shared/title";
+import { splitTitle, splitTitles } from "../shared/title";
 import { allow } from "./auth";
 import type { Env } from "./env";
 
@@ -33,28 +33,29 @@ async function getJson(url: string, headers?: HeadersInit): Promise<any> {
 const ytUrl = (env: Env, path: string, p: Record<string, string>) => `${YT}${path}?${new URLSearchParams({ ...p, key: env.YOUTUBE_API_KEY! })}`;
 const isoMs = (s: string) => { const m = /PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(s ?? ""); return m ? ((+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0)) * 1000 : 0; };
 function ytRows(j: any, musicOnly = true): Row[] {
-  return (j.items ?? []).flatMap((v: any) => {
+  const items: any[] = j.items ?? [], names = splitTitles(items.map((v) => ({ raw: v.snippet.title, author: v.snippet.channelTitle })));
+  return items.flatMap((v: any, i) => {
     const ms = isoMs(v.contentDetails?.duration);
     if (v.status?.embeddable === false || (musicOnly && (v.snippet.categoryId !== "10" || ms < 60_000 || ms > 15 * 60_000))) return [];
     const topics = (v.topicDetails?.topicCategories ?? []).map((u: string) => decodeURIComponent(u.split("/").pop()!).replaceAll("_", " "));
-    return [{ id: `yt:${v.id}`, source: "yt", ...splitTitle(v.snippet.title, v.snippet.channelTitle), artist_id: v.snippet.channelId, art: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
+    return [{ id: `yt:${v.id}`, source: "yt", ...names[i], artist_id: v.snippet.channelId, art: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`,
       tags: join([...topics, ...(v.snippet.tags ?? []).slice(0, 5)]), url: `https://www.youtube.com/watch?v=${v.id}`, duration_ms: ms, popularity: pop(v.statistics?.viewCount) } satisfies Row];
   });
 }
 const PARTS = "snippet,contentDetails,statistics,status,topicDetails";
 const ytVideos = async (env: Env, ids: string[], musicOnly = true) => (ids.length ? ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, id: ids.slice(0, 50).join(",") })), musicOnly) : []);
 /** YouTube allows 100 new searches a day for everyone together, so one person can use at most 40. Repeats come from the cache. */
-export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s:${q}`, 7 * 864e5, async () => {
+export const ytSearch = (env: Env, q: string, user: string) => cached(env, `yt:s2:${q}`, 7 * 864e5, async () => {
   if (!(await allow(env, `yts:${user}`, 40, 864e5))) throw new Error("saaj-limit");
   const j = await getJson(ytUrl(env, "search", { part: "id", type: "video", videoCategoryId: "10", videoEmbeddable: "true", maxResults: "25", q }));
   return ytVideos(env, j.items.map((i: any) => i.id.videoId));
 });
 /** An artist's uploads cost 2 cheap units, where a search would use one of 100 a day. */
-export const ytArtist = (env: Env, channel: string) => cached(env, `yt:a:${channel}`, 3 * 864e5, async () => {
+export const ytArtist = (env: Env, channel: string) => cached(env, `yt:a2:${channel}`, 3 * 864e5, async () => {
   const j = await getJson(ytUrl(env, "playlistItems", { part: "contentDetails", maxResults: "50", playlistId: `UU${channel.slice(2)}` }));
   return ytVideos(env, j.items.map((i: any) => i.contentDetails.videoId));
 });
-export const ytChart = (env: Env, region: string) => cached(env, `yt:c:${region}`, 6 * 3600e3, async () =>
+export const ytChart = (env: Env, region: string) => cached(env, `yt:c2:${region}`, 6 * 3600e3, async () =>
   ytRows(await getJson(ytUrl(env, "videos", { part: PARTS, chart: "mostPopular", videoCategoryId: "10", regionCode: region, maxResults: "50" }))));
 
 /* ---------- SoundCloud API ---------- */
