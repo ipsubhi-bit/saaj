@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type State, type Track, afterQueue, current, initial, position, reduce } from "../src/shared/player";
+import { type State, type Track, afterQueue, current, initial, mixed, position, reduce } from "../src/shared/player";
 import { splitTitle } from "../src/shared/title";
 const t = (n: number): Track => ({ id: `sc:${n}`, source: "sc", title: "T" + n, artist: "A", art: "", url: "https://x.y", durationMs: 100_000 });
 const q = (s: State) => current(s)!.qid;
@@ -21,3 +21,4 @@ it("cleans titles", () => {
   expect(splitTitle("Adele - Hello (Official Music Video)", "AdeleVEVO")).toEqual({ title: "Hello", artist: "Adele" });
 });
 it("carries on through the other files when the queue runs out", () => { const f = ["a", "b", "c", "d"].map((id) => ({ id })); expect(afterQueue(f, "c", new Set(["c", "a"])).map((x) => x.id)).toEqual(["d", "b"]); });
+it("mixes files the same way for one seed", () => { const f = [..."abcdefgh"].map((id) => ({ id })), a = mixed(f, "s1"); expect(mixed(f, "s1")).toEqual(a); expect(mixed(f, "s2")).not.toEqual(a); expect(new Set(a).size).toBe(8); });

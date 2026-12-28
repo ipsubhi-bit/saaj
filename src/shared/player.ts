@@ -111,6 +111,11 @@ export function reduce(s: State, cmd: Cmd, from: string, now: number, random = M
   }
 }
 
+/** The same files in a mixed order that stays the same for one seed. */
+export function mixed<T extends { id: string }>(files: T[], seed: string) {
+  const key = (x: string) => { let h = 2166136261; for (const c of seed + x) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+  return files.map((f) => [key(f.id), f] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+}
 /** The files that follow `id` in the library, going round to the start, without those already queued. */
 export function afterQueue<T extends { id: string }>(files: T[], id: string, queued: Set<string>) {
   const i = files.findIndex((x) => x.id === id) + 1;

@@ -11,7 +11,7 @@ import UIKit
 
     var send: (([String: Any]) -> Void)?
     private let player = AVPlayer()
-    private var owner = Owner.page, turn = 0, playing: Song?, qid = "", upNext: [Next] = [], carQueue: [Song] = [], carIndex = 0
+    private var owner = Owner.page, turn = 0, playing: Song?, qid = "", upNext: [Next] = [], standby: [Next] = [], carQueue: [Song] = [], carIndex = 0
     private var visible = true, holding = false, failed = false, watches: [NSKeyValueObservation] = [], itemWatch: NSKeyValueObservation?
 
     override private init() {
@@ -51,18 +51,28 @@ import UIKit
         case "volume": player.volume = Float((m["value"] as? Double ?? 100) / 100)
         case "upnext":
             qid = m["qid"] as? String ?? ""
-            upNext = (m["items"] as? [[String: String]] ?? []).compactMap { i in Library.shared.song(i["uri"] ?? "").map { Next(qid: i["qid"] ?? "", song: $0) } }
+            upNext = songs(m)
+        // Songs to start if Saaj is hidden while the page plays something that has to stay on screen. Empty when there is none.
+        case "standby": standby = songs(m)
         case "settled": holding = false; report()
         default: break
         }
+    }
+
+    private func songs(_ m: [String: Any]) -> [Next] {
+        (m["items"] as? [[String: String]] ?? []).compactMap { i in Library.shared.song(i["uri"] ?? "").map { Next(qid: i["qid"] ?? "", song: $0) } }
     }
 
     /// The phone screen showed or hid Saaj.
     func setVisible(_ now: Bool) {
         guard now != visible else { return }
         visible = now
-        guard owner == .page, playing != nil else { return }
-        if !now { holding = player.rate > 0 } else if holding {
+        guard owner == .page else { return }
+        if !now {
+            holding = player.rate > 0
+            if !holding, let first = standby.first { holding = true; qid = first.qid; upNext = Array(standby.dropFirst()); start(first.song, at: 0, play: true) }
+            standby = []
+        } else if holding {
             send?(["t": "caught", "qid": qid, "ms": ms, "playing": player.rate > 0])
             // If the page cannot reconnect, hand control back anyway.
             Task { try? await Task.sleep(for: .seconds(12)); if visible { holding = false; report() } }

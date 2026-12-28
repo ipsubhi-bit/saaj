@@ -2,6 +2,8 @@ package app.saaj
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -26,7 +28,12 @@ const val FROM_APP = "app"
 /** Plays the phone's own music with the screen off, on the lock screen, over Bluetooth and in Android Auto. */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
-    companion object { /** Next and previous belong to the shared queue while the app is in charge. */ var onButton: ((String) -> Unit)? = null }
+    companion object { /** Next and previous belong to the shared queue while the app is in charge. */ var onButton: ((String) -> Unit)? = null
+        /** The listener's files that follow the current one, as (queue id, address), kept in case the app's screen is closed. */
+        var current = ""; var upNext: List<Pair<String, String>> = emptyList()
+        /** Queue ids by address while the music carries on without the app's screen, or null while the screen is in charge. */
+        var alone: Map<String, String>? = null
+    }
 
     private lateinit var session: MediaLibrarySession
     private val io = MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor())
@@ -59,9 +66,18 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
     override fun onTaskRemoved(rootIntent: Intent?) {
         val p = session.player
-        if (!p.isPlaying || p.currentMediaItem?.mediaId?.startsWith("$FROM_APP|") == true) { p.stop(); stopSelf() }
+        if (!p.isPlaying) { p.stop(); return stopSelf() }
+        val now = p.currentMediaItem?.mediaId ?: return
+        if (!now.startsWith("$FROM_APP|") || alone != null) return
+        // The page is gone, so play through the songs it had lined up.
+        val next = upNext; alone = mapOf(now.substringAfter('|') to current) + next.associate { it.second to it.first }; onButton = null
+        val main = Handler(Looper.getMainLooper())
+        io.execute {
+            val all = Songs.all(this).associateBy { it.uri.toString() }; val items = next.mapNotNull { all[it.second] }.map { Songs.item(it, FROM_APP) }
+            main.post { if (alone != null) p.addMediaItems(items) }
+        }
     }
-    override fun onDestroy() { session.player.release(); session.release(); io.shutdown(); super.onDestroy() }
+    override fun onDestroy() { alone = null; session.player.release(); session.release(); io.shutdown(); super.onDestroy() }
 
     private inner class Browse : MediaLibrarySession.Callback {
         private val cars = setOf(packageName, "com.google.android.projection.gearhead", "com.google.android.googlequicksearchbox", "com.google.android.carassistant", "com.google.android.embedded.projection")

@@ -14,13 +14,15 @@ type Tab = "listen" | "search" | "library";
 const P: Record<string, string> = {
   play: "M7 4.5v15l12-7.5z", pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z", next: "M5 5v14l10-7zM16.5 5H19v14h-2.5z", prev: "M19 5v14L9 12zM5 5h2.5v14H5z",
   heart: "M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.2 4.3 4.3 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z", more: "M6 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM18 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z",
-  video: "M4 6h16v12H4zM10.500 9.500v5l4-2.500z", shuffle: "M4 7h3.500l9 10H20m-3-3 3 3-3 3M4 17h3.500l2.500-2.800M14 9.800 16.500 7H20m-3-3 3 3-3 3", repeat: "M5 11V9a2 2 0 0 1 2-2h11m-3-3 3 3-3 3M19 13v2a2 2 0 0 1-2 2H6m3 3-3-3 3-3", close: "M6 6l12 12M18 6 6 18", down: "M6 9l6 6 6-6", device: "M4 5h11v9H4zM7 18h5M17 9h4v10h-4z", person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20c0-3.500 3-5.500 7-5.500s7 2 7 5.500", search: "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20", list: "M5 7h14M5 12h14M5 17h8", tune: "M7 4v16M12 4c-4 5 4 11 0 16M17 4v16",
+  video: "M4 6h16v12H4zM10.500 9.500v5l4-2.500z", shuffle: "M4 7h3.500l9 10H20m-3-3 3 3-3 3M4 17h3.500l2.500-2.800M14 9.800 16.500 7H20m-3-3 3 3-3 3", repeat: "M5 11V9a2 2 0 0 1 2-2h11m-3-3 3 3-3 3M19 13v2a2 2 0 0 1-2 2H6m3 3-3-3 3-3", close: "M6 6l12 12M18 6 6 18", down: "M6 9l6 6 6-6", up: "M6 15l6-6 6 6", device: "M4 5h11v9H4zM7 18h5M17 9h4v10h-4z", person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20c0-3.500 3-5.500 7-5.500s7 2 7 5.500", search: "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20", list: "M5 7h14M5 12h14M5 17h8", tune: "M7 4v16M12 4c-4 5 4 11 0 16M17 4v16",
 };
 const solid = new Set(["play", "pause", "next", "prev", "more"]);
 const Icon = ({ n, fill }: { n: string; fill?: boolean }) => <svg className={solid.has(n) || fill ? "ic solid" : "ic"} viewBox="0 0 24 24" aria-hidden="true"><path d={P[n]} /></svg>;
 const Btn = ({ icon, label, on, className = "", ...r }: { icon: string; label: string; on?: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" className={`ib ${className}`} aria-label={label} title={label} aria-pressed={on} {...r}><Icon n={icon} fill={icon === "heart" && on} /></button>;
 
 const Art = ({ t }: { t: Track }) => <img className="art" src={t.art || "/cover.svg"} alt="" loading="lazy" referrerPolicy="strict-origin-when-cross-origin" />;
+/** YouTube's own app can play a song in the background for people with Premium; Saaj may not. */
+const ytMusic = (t: Track) => `https://music.youtube.com/watch?v=${t.id.slice(3)}`;
 const site = (t: Track) => ({ yt: "YouTube", sc: "SoundCloud", me: "Your files" })[t.source];
 
 // Standing the phone up like a laptop opens the full player: picture above the fold, controls below it.
@@ -68,7 +70,7 @@ function Main() {
   useEffect(() => { sync.start(); refresh(); mine.scan().catch((e) => say(e.message)); engine.current = startEngine({ yt: yt.current!, sc: sc.current!, me: me.current! }, setBlocked, say); return () => { engine.current?.stop(); sync.stop(); }; }, [refresh, say]);
 
   const here = state.activeId === sync.deviceId, player = devices.find((d) => d.id === state.activeId), showPlayer = here && !!cur && cur.source !== "me" && state.playing;
-  const [mounted, setMounted] = useState(false), [bigVideo, setBigVideo] = useState(prefs.bigVideo);
+  const [mounted, setMounted] = useState(false), [bigVideo, setBigVideo] = useState(prefs.bigVideo), [compact, setCompact] = useState(false);
   useEffect(() => { if (showPlayer) setMounted(true); else if (!here || !cur || cur.source === "me") setMounted(false); }, [showPlayer, here, cur]);
   const toggle = useCallback(() => { if (blocked) engine.current?.nudge(); else send({ type: sync.snap.state.playing ? "pause" : "play" }); }, [blocked, send]);
   useEffect(() => {
@@ -79,7 +81,7 @@ function Main() {
   useEffect(() => { folded = setOpen; if (document.documentElement.dataset.fold === "table") setOpen(true); return () => { folded = () => {}; }; }, []);
 
   // The Android back button closes the full player before it leaves the app.
-  useEffect(() => { (window as any).saajBack = () => { if (document.querySelector("dialog[open]")) { document.querySelector<HTMLDialogElement>("dialog[open]")!.close(); return true; } if (open) { setOpen(false); return true; } return false; }; }, [open]);
+  useEffect(() => { (window as any).saajBack = () => { if (document.querySelector("dialog[open]")) { document.querySelector<HTMLDialogElement>("dialog[open]")!.close(); return true; } if (open) { setOpen(false); return true; } if (compact) { setCompact(false); return true; } return false; }; }, [open, compact]);
 
   const play = (tracks: Track[], index = 0) => send({ type: "set", tracks, index });
   const radio = async (t: Track) => { try { const r = await api(`/radio?${new URLSearchParams({ seed: t.id, adventure: String(prefs.adventure) })}`); play([t, ...r.tracks]); } catch (e) { say((e as Error).message); } };
@@ -89,7 +91,7 @@ function Main() {
   const go = (t: Tab) => { setTab(t); setOpen(false); };
 
   return (
-    <div className={`app ${cur ? "has-song" : ""} ${open ? "stage-open" : ""} ${mounted && state.playing && cur?.source === "yt" ? "showing" : ""} ${bigVideo ? "big-video" : ""}`}>
+    <div className={`app ${cur ? "has-song" : ""} ${open ? "stage-open" : ""} ${mounted && state.playing && cur?.source === "yt" ? "showing" : ""} ${bigVideo ? "big-video" : ""} ${compact ? "compact" : ""}`}>
       <div className="ambient" aria-hidden="true">{cur && <img key={cur.id} src={cur.art || "/cover.svg"} alt="" />}</div>
       <section className="stage" aria-label="Now playing">
         <header className="brand"><img src="/mark.svg" alt="" /><b>Saaj</b><span>{!online ? "Reconnecting…" : player && !here ? `Playing on ${player.name}` : ""}</span><Btn icon="down" label="Close player" className="only-mobile" onClick={() => setOpen(false)} /></header>
@@ -104,6 +106,8 @@ function Main() {
           {cur?.source === "yt" && here && state.playing && <Btn icon="video" label={bigVideo ? "Smaller video" : "Larger video"} on={bigVideo} className="mini-video" onClick={() => { prefs.bigVideo = !bigVideo; setBigVideo(!bigVideo); }} />}
           <Btn icon={state.playing ? "pause" : "play"} label={state.playing ? "Pause" : "Play"} className="mini-play" disabled={!cur} onClick={toggle} />
           <Btn icon="next" label="Next song" className="mini-next" disabled={!cur} onClick={() => send({ type: "next" })} />
+          <Btn icon={compact ? "down" : "up"} label={compact ? "Fewer controls" : "All controls"} aria-expanded={compact} className="mini-more" onClick={() => setCompact(!compact)} />
+          {cur && <Progress />}
         </div>
         {blocked && here && <p className="hint" role="status">Your browser is waiting for a tap. Press play on the video, or <button onClick={() => engine.current?.nudge()}>start it here</button>.</p>}
         <SeekString get={() => position(sync.snap.state, sync.now())} duration={state.durationMs} playing={state.playing} onSeek={(ms) => send({ type: "seek", ms })} />
@@ -149,11 +153,19 @@ function Main() {
         {([["Play next", () => { send({ type: "playNext", tracks: [menu] }); say("Plays next"); }], ["Add to queue", () => { send({ type: "add", tracks: [menu] }); say("Added to queue"); }], ["Start a mix from this", () => radio(menu)], [liked(menu) ? "Unlike" : "Like", () => like(menu, liked(menu) ? 0 : 1)], ["Don't suggest this", () => like(menu, -1)],
           ...lib.playlists.map((p) => [`Add to ${p.name}`, async () => { try { await api(`/playlists/${p.id}/tracks`, { trackId: menu.id }); say(`Added to ${p.name}`); refresh(); } catch (e) { say((e as Error).message); } }] as const)] as [string, () => void][])
           .map(([l, f]) => <button key={l} className="act" onClick={() => { f(); setMenu(null); }}>{l}</button>)}
+        {menu.source === "yt" && <a className="act" href={ytMusic(menu)} target="_blank" rel="noopener" onClick={() => { if (state.playing) send({ type: "pause" }); setMenu(null); }}>Play in YouTube Music</a>}
         {menu.url && <a className="act" href={menu.url} target="_blank" rel="noopener">Open on {site(menu)}</a>}
       </Sheet>}
       <div className="toast" role="status" data-on={!!toast}>{toast}</div>
     </div>
   );
+}
+
+/** A thin line along the small player showing how far the song has got. */
+function Progress() {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => { const draw = () => { const s = sync.snap.state; ref.current?.style.setProperty("--p", String(s.durationMs ? Math.min(1, position(s, sync.now()) / s.durationMs) : 0)); }; draw(); const t = setInterval(draw, 500); return () => clearInterval(t); }, []);
+  return <i className="mini-line" ref={ref} aria-hidden="true" />;
 }
 
 function Sheet({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
@@ -163,11 +175,13 @@ function Sheet({ title, close, children }: { title: string; close: () => void; c
 }
 
 function Account({ close, say }: { close: () => void; say: (s: string) => void }) {
-  const [code, setCode] = useState(""), [endless, setEndless] = useState(prefs.endless);
+  const [code, setCode] = useState(""), [endless, setEndless] = useState(prefs.endless), [carryOn, setCarryOn] = useState(prefs.carryOn);
   return <Sheet title="Account" close={close}>
     <p className="quiet">{session.email}</p>
     <label className="field">This device's name<input defaultValue={sync.name} maxLength={40} onBlur={(e) => sync.rename(e.target.value)} /></label>
     <label className="check"><input type="checkbox" checked={endless} onChange={(e) => { prefs.endless = e.target.checked; setEndless(e.target.checked); }} />Keep playing similar songs when the queue runs low</label>
+    {(shell === "iphone" || shell === "android") && <><label className="check"><input type="checkbox" checked={carryOn} onChange={(e) => { prefs.carryOn = e.target.checked; setCarryOn(e.target.checked); }} />Carry on with my own files when I leave Saaj during an online song</label>
+      <p className="quiet">YouTube doesn't let other apps play its songs off screen. Your own files keep playing with the screen locked or another app open. For a YouTube song, choose “Play in YouTube Music” from its menu.</p></>}
     {code ? <div className="code"><output>{code}</output><p className="quiet">Enter this on the new device within 5 minutes. It works once, and it signs that device in to your account.</p></div>
       : <button className="primary" onClick={() => api("/link/create", {}).then((r) => setCode(r.code)).catch((e) => say(e.message))}>Link a device</button>}
     <button className="act" onClick={async () => { await api("/logout", {}).catch(() => {}); session.clear(); location.reload(); }}>Sign out</button>

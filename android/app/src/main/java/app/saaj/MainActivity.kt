@@ -117,7 +117,18 @@ class MainActivity : ComponentActivity() {
         when (m.getString("t")) {
             "list" -> sendFiles()
             "pick" -> if (Songs.allowed(this)) sendFiles() else askSongs.launch(Songs.permission)
-            "load" -> link.addListener({ player?.run { turn = m.getInt("turn"); setMediaItem(MediaItem.Builder().setMediaId("$FROM_APP|${m.getString("uri")}").build(), m.getLong("ms")); prepare(); playWhenReady = m.getBoolean("play") } }, onMain)
+            "load" -> link.addListener({ player?.run {
+                turn = m.getInt("turn")
+                val going = PlaybackService.alone != null && mine() && currentMediaItem?.mediaId == "$FROM_APP|${m.getString("uri")}"
+                PlaybackService.alone = null
+                // The page has caught up with the song that kept playing while the screen was closed, so leave it running.
+                if (going) { removeMediaItems(currentMediaItemIndex + 1, mediaItemCount); removeMediaItems(0, currentMediaItemIndex); if (!m.getBoolean("play")) pause(); sendState(); return@run }
+                setMediaItem(MediaItem.Builder().setMediaId("$FROM_APP|${m.getString("uri")}").build(), m.getLong("ms")); prepare(); playWhenReady = m.getBoolean("play")
+            } }, onMain)
+            "upnext" -> { val a = m.getJSONArray("items"); PlaybackService.current = m.getString("qid"); PlaybackService.upNext = (0 until a.length()).map { a.getJSONObject(it).run { getString("qid") to getString("uri") } } }
+            "ready" -> link.addListener({ val ids = PlaybackService.alone; val p = player
+                if (ids != null && p != null && mine()) send(JSONObject().put("t", "caught").put("qid", ids[p.currentMediaItem!!.mediaId.substringAfter('|')] ?: "").put("ms", p.currentPosition).put("playing", p.isPlaying)) }, onMain)
+            "settled" -> PlaybackService.alone = null
             "play" -> if (mine()) player?.play()
             "pause" -> if (mine()) player?.pause()
             "seek" -> if (mine()) player?.seekTo(m.getLong("ms"))
