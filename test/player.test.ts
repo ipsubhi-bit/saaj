@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type State, type Track, current, initial, position, reduce } from "../src/shared/player";
+import { type State, type Track, afterQueue, current, initial, position, reduce } from "../src/shared/player";
 import { splitTitle } from "../src/shared/title";
 const t = (n: number): Track => ({ id: `sc:${n}`, source: "sc", title: "T" + n, artist: "A", art: "", url: "https://x.y", durationMs: 100_000 });
 const q = (s: State) => current(s)!.qid;
@@ -20,3 +20,4 @@ it("cleans titles", () => {
   expect(splitTitle("Numb (Official Music Video) - Linkin Park", "Linkin Park")).toEqual({ title: "Numb", artist: "Linkin Park" });
   expect(splitTitle("Adele - Hello (Official Music Video)", "AdeleVEVO")).toEqual({ title: "Hello", artist: "Adele" });
 });
+it("carries on through the other files when the queue runs out", () => { const f = ["a", "b", "c", "d"].map((id) => ({ id })); expect(afterQueue(f, "c", new Set(["c", "a"])).map((x) => x.id)).toEqual(["d", "b"]); });

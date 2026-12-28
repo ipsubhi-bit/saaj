@@ -14,7 +14,7 @@ type Tab = "listen" | "search" | "library";
 const P: Record<string, string> = {
   play: "M7 4.5v15l12-7.5z", pause: "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z", next: "M5 5v14l10-7zM16.5 5H19v14h-2.5z", prev: "M19 5v14L9 12zM5 5h2.5v14H5z",
   heart: "M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.2 4.3 4.3 0 0 1 19.500 10c0 5.400-7.500 10-7.500 10z", more: "M6 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM12 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zM18 10.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z",
-  shuffle: "M4 7h3.500l9 10H20m-3-3 3 3-3 3M4 17h3.500l2.500-2.800M14 9.800 16.500 7H20m-3-3 3 3-3 3", repeat: "M5 11V9a2 2 0 0 1 2-2h11m-3-3 3 3-3 3M19 13v2a2 2 0 0 1-2 2H6m3 3-3-3 3-3", close: "M6 6l12 12M18 6 6 18", down: "M6 9l6 6 6-6", device: "M4 5h11v9H4zM7 18h5M17 9h4v10h-4z", person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20c0-3.500 3-5.500 7-5.500s7 2 7 5.500", search: "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20", list: "M5 7h14M5 12h14M5 17h8", tune: "M7 4v16M12 4c-4 5 4 11 0 16M17 4v16",
+  video: "M4 6h16v12H4zM10.500 9.500v5l4-2.500z", shuffle: "M4 7h3.500l9 10H20m-3-3 3 3-3 3M4 17h3.500l2.500-2.800M14 9.800 16.500 7H20m-3-3 3 3-3 3", repeat: "M5 11V9a2 2 0 0 1 2-2h11m-3-3 3 3-3 3M19 13v2a2 2 0 0 1-2 2H6m3 3-3-3 3-3", close: "M6 6l12 12M18 6 6 18", down: "M6 9l6 6 6-6", device: "M4 5h11v9H4zM7 18h5M17 9h4v10h-4z", person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20c0-3.500 3-5.500 7-5.500s7 2 7 5.500", search: "M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20", list: "M5 7h14M5 12h14M5 17h8", tune: "M7 4v16M12 4c-4 5 4 11 0 16M17 4v16",
 };
 const solid = new Set(["play", "pause", "next", "prev", "more"]);
 const Icon = ({ n, fill }: { n: string; fill?: boolean }) => <svg className={solid.has(n) || fill ? "ic solid" : "ic"} viewBox="0 0 24 24" aria-hidden="true"><path d={P[n]} /></svg>;
@@ -68,7 +68,7 @@ function Main() {
   useEffect(() => { sync.start(); refresh(); mine.scan().catch((e) => say(e.message)); engine.current = startEngine({ yt: yt.current!, sc: sc.current!, me: me.current! }, setBlocked, say); return () => { engine.current?.stop(); sync.stop(); }; }, [refresh, say]);
 
   const here = state.activeId === sync.deviceId, player = devices.find((d) => d.id === state.activeId), showPlayer = here && !!cur && cur.source !== "me" && state.playing;
-  const [mounted, setMounted] = useState(false);
+  const [mounted, setMounted] = useState(false), [bigVideo, setBigVideo] = useState(prefs.bigVideo);
   useEffect(() => { if (showPlayer) setMounted(true); else if (!here || !cur || cur.source === "me") setMounted(false); }, [showPlayer, here, cur]);
   const toggle = useCallback(() => { if (blocked) engine.current?.nudge(); else send({ type: sync.snap.state.playing ? "pause" : "play" }); }, [blocked, send]);
   useEffect(() => {
@@ -89,7 +89,7 @@ function Main() {
   const go = (t: Tab) => { setTab(t); setOpen(false); };
 
   return (
-    <div className={`app ${cur ? "has-song" : ""} ${open ? "stage-open" : ""}`}>
+    <div className={`app ${cur ? "has-song" : ""} ${open ? "stage-open" : ""} ${mounted && state.playing && cur?.source === "yt" ? "showing" : ""} ${bigVideo ? "big-video" : ""}`}>
       <div className="ambient" aria-hidden="true">{cur && <img key={cur.id} src={cur.art || "/cover.svg"} alt="" />}</div>
       <section className="stage" aria-label="Now playing">
         <header className="brand"><img src="/mark.svg" alt="" /><b>Saaj</b><span>{!online ? "Reconnecting…" : player && !here ? `Playing on ${player.name}` : ""}</span><Btn icon="down" label="Close player" className="only-mobile" onClick={() => setOpen(false)} /></header>
@@ -101,6 +101,7 @@ function Main() {
           {cur && <img className="mini-art" src={cur.art || "/cover.svg"} alt="" />}
           <button className="now-text" onClick={() => setOpen(true)} disabled={!cur}><strong>{cur?.title ?? "Nothing playing"}</strong><span>{cur?.artist ?? "Your queue is empty"}</span></button>
           {cur && <Btn icon="heart" label={liked(cur) ? "Unlike" : "Like"} on={liked(cur)} className="like" onClick={() => like(cur, liked(cur) ? 0 : 1)} />}
+          {cur?.source === "yt" && here && state.playing && <Btn icon="video" label={bigVideo ? "Smaller video" : "Larger video"} on={bigVideo} className="mini-video" onClick={() => { prefs.bigVideo = !bigVideo; setBigVideo(!bigVideo); }} />}
           <Btn icon={state.playing ? "pause" : "play"} label={state.playing ? "Pause" : "Play"} className="mini-play" disabled={!cur} onClick={toggle} />
           <Btn icon="next" label="Next song" className="mini-next" disabled={!cur} onClick={() => send({ type: "next" })} />
         </div>

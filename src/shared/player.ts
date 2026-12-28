@@ -110,3 +110,9 @@ export function reduce(s: State, cmd: Cmd, from: string, now: number, random = M
     default: return s;
   }
 }
+
+/** The files that follow `id` in the library, going round to the start, without those already queued. */
+export function afterQueue<T extends { id: string }>(files: T[], id: string, queued: Set<string>) {
+  const i = files.findIndex((x) => x.id === id) + 1;
+  return [...files.slice(i), ...files.slice(0, i)].filter((x) => !queued.has(x.id));
+}

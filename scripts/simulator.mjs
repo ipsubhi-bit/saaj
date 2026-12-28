@@ -48,6 +48,14 @@ async function run(type) {
     const sent = Date.now(); send({ type: "pause" });
     const stopped = await until(() => !s.state.playing, 15), took = Date.now() - sent; await wait(3000);
     ok(`${tag}: pause from another device, and it stays paused`, stopped && !s.state.playing, took + " ms"); shoot(id, `${tag}-back`);
+    // YouTube has to stop while it cannot be seen; coming back must carry on by itself. Shared Macs are sometimes refused by YouTube, so that alone is not a failure.
+    const yt = (await post("/home", null, token)).shelves?.flatMap((x) => x.tracks).filter((t) => t.source === "yt").slice(0, 5) ?? [];
+    send({ type: "set", tracks: yt, index: 0 });
+    if (await until(() => s.state.playing && !s.state.waiting && s.state.queue[s.state.index]?.source === "yt", 40)) {
+      await wait(4000); shoot(id, `${tag}-youtube`); const song = cur();
+      sim("launch", id, "com.apple.Preferences"); ok(`${tag}: YouTube pauses when Saaj is hidden`, await until(() => !s.state.playing, 30)); await wait(3000);
+      sim("launch", id, "app.saaj"); ok(`${tag}: YouTube carries on after coming back`, await until(() => s.state.playing && !s.state.waiting && s.state.activeId === phone()?.id, 40) && cur() === song, song + " > " + cur()); await wait(3000); shoot(id, `${tag}-youtube-back`);
+    } else { console.log("   YouTube did not start on this Mac"); shoot(id, `${tag}-youtube-none`); }
   } else shoot(id, `${tag}-stuck`);
   ws.close();
   try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "3m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
