@@ -42,4 +42,11 @@ ok("disliked song never appears", !radio.j.tracks.some((t) => t.id === "yt:DyDfg
 const again = await call("/link/create", {}, a.j.token); console.log("BROWSER_CODE", again.j.code);
 await call("/logout", {}, b.j.token); ok("signed-out token refused", (await call("/home", undefined, b.j.token)).s === 401);
 ok("long drop pauses", await longDrop);
-phone.ws.close(); console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);
+phone.ws.close();
+{
+  const c = await call("/register", { email: "r" + email, password }), old = await device(c.j.token, "old"), fresh = await device(c.j.token, "new");
+  old.send({ type: "set", tracks, index: 0 }); await fresh.until((m) => m.state.activeId === "old");
+  fresh.send({ type: "set", tracks, index: 1 }); await fresh.until((m) => m.state.index === 1); old.ws.close();
+  ok("a song picked while an old window closes plays in the new one", await fresh.until((m) => m.state.activeId === "new" && m.state.playing && m.state.index === 1)); fresh.ws.close();
+}
+console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

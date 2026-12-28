@@ -8,6 +8,8 @@ type Attached = { device?: Device; session: string };
 /** One room per account: it owns the queue and tells every signed-in device what is playing. */
 export class PlayerRoom extends DurableObject<Env> {
   private state: State;
+  /** Who last asked for music, in case the device meant to play it turns out to be closing. */
+  private asked = { id: "", at: 0 };
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.state = ctx.storage.kv.get<State>("state") ?? initial();
@@ -41,6 +43,7 @@ export class PlayerRoom extends DurableObject<Env> {
     if (this.state.activeId && !online.some((d) => d.id === this.state.activeId) && ["play", "set", "jump", "next", "prev"].includes(cmd.type)) this.state = { ...this.state, activeId: null };
     const next = reduce(this.state, cmd, att.device.id, Date.now());
     if (next === this.state) return;
+    if (["play", "set", "jump", "next", "prev"].includes(cmd.type)) this.asked = { id: att.device.id, at: Date.now() };
     this.save(next);
     this.broadcast();
   }
@@ -49,6 +52,12 @@ export class PlayerRoom extends DurableObject<Env> {
     const id = (ws.deserializeAttachment() as Attached | null)?.device?.id;
     this.broadcast(ws);
     if (id && id === this.state.activeId && this.state.playing && !this.devices(ws).some((d) => d.id === id)) {
+      // Saaj was closed and reopened quickly: the old window never started this song, so play it where it was asked for.
+      const { id: asker, at } = this.asked;
+      if (this.state.waiting && asker !== id && Date.now() - at < 10_000 && this.devices(ws).some((d) => d.id === asker)) {
+        this.save(reduce(this.state, { type: "transfer", deviceId: asker }, asker, Date.now()));
+        return this.broadcast(ws);
+      }
       this.ctx.storage.kv.put("lost", { id, at: Date.now() });
       await this.ctx.storage.setAlarm(Date.now() + GRACE_MS);
     }
