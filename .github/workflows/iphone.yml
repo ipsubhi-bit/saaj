@@ -4,7 +4,8 @@ permissions: { contents: read }
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { phone: [Duo, Pro] } }
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version && xcrun simctl list devicetypes | grep -i "iphone" | tail -8
@@ -19,14 +20,14 @@ jobs:
         with: { node-version: 24 }
       - run: npm ci && npm run build
       - name: Run Saaj in the simulators
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           npx wrangler d1 migrations apply saaj --local
           npx wrangler dev --port 8787 > server.log 2>&1 &
           curl -s --retry 40 --retry-connrefused --retry-delay 1 -o /dev/null http://localhost:8787/
-          node scripts/simulator.mjs build/Build/Products/Debug-iphonesimulator/Saaj.app shots
+          node scripts/simulator.mjs build/Build/Products/Debug-iphonesimulator/Saaj.app shots ${{ matrix.phone }}
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: Screens, path: shots }
+        with: { name: "Screens-${{ matrix.phone }}", path: shots }
       - uses: actions/upload-artifact@v4
-        with: { name: Saaj-simulator, path: Saaj-simulator.zip }
+        with: { name: "Saaj-simulator-${{ matrix.phone }}", path: Saaj-simulator.zip }

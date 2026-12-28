@@ -1,7 +1,7 @@
 // Runs the iPhone app in simulators on a Mac: loads, plays the phone's own files, carries on while hidden, and catches the queue up.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-const [app, shots] = process.argv.slice(2), base = "http://localhost:8787", wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const [app, shots, only = ""] = process.argv.slice(2), base = "http://localhost:8787", wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: 240_000, env: { ...process.env, ...extra } }).trim();
 let extra = {}, bad = 0; mkdirSync(shots, { recursive: true });
 const ok = (n, v, x = "") => { console.log(v ? "PASS" : "FAIL", n, x); if (!v) bad++; };
@@ -64,5 +64,5 @@ async function run(type) {
   try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "3m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
   sim("shutdown", id);
 }
-for (const t of [duo, plain].filter(Boolean)) await run(t).catch((e) => ok(t.name, false, e.message.slice(0, 900)));
+for (const t of [duo, plain].filter((t) => t?.name.includes(only))) await run(t).catch((e) => ok(t.name, false, e.message.slice(0, 900)));
 process.exit(bad ? 1 : 0);
