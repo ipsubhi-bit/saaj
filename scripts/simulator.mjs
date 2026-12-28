@@ -1,5 +1,6 @@
 // Runs the iPhone app in simulators on a Mac: loads, plays the phone's own files, carries on while hidden, and catches the queue up.
 import { execFileSync } from "node:child_process";
+import { loadavg } from "node:os";
 import { mkdirSync, writeFileSync } from "node:fs";
 const [app, shots, only = ""] = process.argv.slice(2), base = "http://localhost:8787", wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: slow, env: { ...process.env, ...extra } }).trim();
@@ -10,9 +11,11 @@ const NAMES = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"];
 const tone = (hz, sec) => { const n = 22050 * sec, b = Buffer.alloc(44 + n * 2); b.write("RIFF"); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(22050, 24); b.writeUInt32LE(44100, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(2500 * Math.sin((2 * Math.PI * hz * i) / 22050), 44 + i * 2); return b; };
 
 const types = JSON.parse(sim("list", "devicetypes", "-j")).devicetypes.filter((d) => /iPhone/.test(d.name)), runtimes = JSON.parse(sim("list", "runtimes", "-j")).runtimes.filter((r) => r.isAvailable && r.platform === "iOS");
-const runs = (t) => runtimes.filter((r) => r.supportedDeviceTypes.some((d) => d.identifier === t?.identifier)).pop();
-const duo = types.find((t) => /Duo/.test(t.name)), plain = types.filter((t) => /iPhone \d+ Pro$/.test(t.name) && runs(t)).sort((a, b) => parseInt(a.name.slice(7)) - parseInt(b.name.slice(7))).pop();
-console.log("testing:", duo?.name, runs(duo)?.name, "|", plain?.name, runs(plain)?.name);
+const runs = (t) => (t && t === plain ? base27 : null) ?? runtimes.filter((r) => r.supportedDeviceTypes.some((d) => d.identifier === t?.identifier)).pop();
+// GitHub's Xcode 27 Macs are overloaded by iOS 27 simulators (actions/runner-images#15609), so the ordinary iPhone uses the oldest iOS installed.
+const old = runtimes.filter((r) => parseInt(r.version) >= 18).sort((a, b) => a.version.localeCompare(b.version, undefined, { numeric: true })), duo = types.find((t) => /Duo/.test(t.name)), can = (r) => types.filter((t) => /iPhone \d+ Pro$/.test(t.name) && r.supportedDeviceTypes.some((d) => d.identifier === t.identifier)).pop();
+const base27 = old.find(can), plain = base27 && can(base27);
+console.log("iOS versions here:", runtimes.map((r) => r.version).join()); console.log("testing:", duo?.name, runs(duo)?.name, "|", plain?.name, runs(plain)?.name);
 /** The Duo has two screens, and simctl wants each one named. */
 const shoot = (id, name) => {
   try { sim("io", id, "screenshot", `${process.cwd()}/${shots}/${name}.png`); }
@@ -25,6 +28,8 @@ async function run(type) {
   // A shared Mac can take many minutes to start a phone for the first time, and now and then one never finishes.
   const start = () => { slow = 420_000; try { sim("bootstatus", id, "-b"); } finally { slow = 240_000; } };
   try { start(); } catch { console.log("   starting", type.name, "again"); try { sim("shutdown", id); } catch { /* was not up */ } start(); }
+  // Let the phone settle, or everything after this is measured on a frozen Mac.
+  for (let i = 0; i < 30 && loadavg()[0] > 25; i++) { if (i % 4 === 0) console.log("   load", Math.round(loadavg()[0])); await wait(15000); }
   sim("install", id, app);
   const docs = sim("get_app_container", id, "app.saaj", "data") + "/Documents"; mkdirSync(docs, { recursive: true });
   for (const [i, n] of NAMES.entries()) writeFileSync(`${docs}/${n}.wav`, tone(220 + i * 60, 16));
