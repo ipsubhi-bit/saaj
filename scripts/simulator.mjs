@@ -2,8 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 const [app, shots, only = ""] = process.argv.slice(2), base = "http://localhost:8787", wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: 240_000, env: { ...process.env, ...extra } }).trim();
-let extra = {}, bad = 0; mkdirSync(shots, { recursive: true });
+const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: slow, env: { ...process.env, ...extra } }).trim();
+let extra = {}, bad = 0, slow = 240_000; mkdirSync(shots, { recursive: true });
 const ok = (n, v, x = "") => { console.log(v ? "PASS" : "FAIL", n, x); if (!v) bad++; };
 const until = async (f, s = 25) => { for (let i = 0; i < s * 4; i++) { if (f()) return true; await wait(250); } return false; };
 const NAMES = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf"];
@@ -22,7 +22,10 @@ ok("an iPhone Duo simulator exists", !!duo);
 
 async function run(type) {
   const tag = type.name.replace(/\W+/g, "-"), id = sim("create", "Saaj " + type.name, type.identifier, runs(type).identifier);
-  sim("boot", id); sim("bootstatus", id, "-b"); sim("install", id, app);
+  // A shared Mac can take many minutes to start a phone for the first time, and now and then one never finishes.
+  const start = () => { slow = 420_000; try { sim("bootstatus", id, "-b"); } finally { slow = 240_000; } };
+  try { start(); } catch { console.log("   starting", type.name, "again"); try { sim("shutdown", id); } catch { /* was not up */ } start(); }
+  sim("install", id, app);
   const docs = sim("get_app_container", id, "app.saaj", "data") + "/Documents"; mkdirSync(docs, { recursive: true });
   for (const [i, n] of NAMES.entries()) writeFileSync(`${docs}/${n}.wav`, tone(220 + i * 60, 16));
   const post = async (p, body, t) => (await fetch(base + "/api" + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, ...(t ? { authorization: "Bearer " + t } : {}) }, body: body && JSON.stringify(body) })).json();
