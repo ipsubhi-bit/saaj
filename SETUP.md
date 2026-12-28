@@ -12,6 +12,8 @@ It is already online in your Cloudflare account. After changing the code, publis
 3. Open Credentials, Create credentials, API key. Restrict the key to "YouTube Data API v3"
 4. In the Cloudflare dashboard open Workers, saaj, Settings, Variables and Secrets. Add a Secret named `YOUTUBE_API_KEY` with the key as its value, then deploy
 
+Every 5 minutes the server also collects song details from music charts, artist channels and pasted playlists, and search looks there first. It stops at 60,000 database writes a day (Cloudflare's free plan allows 100,000) and at 150,000 songs; both limits are in `src/server/collect.ts`.
+
 YouTube allows 100 new searches a day for the whole server. Repeated searches are remembered for a week and don't count. You can ask Google for more.
 
 **SoundCloud.** Its API terms do not allow playing its songs in one app with YouTube's unless SoundCloud licenses it, so get its permission first. Then register an app at soundcloud.com/you/apps and add `SOUNDCLOUD_CLIENT_ID` and `SOUNDCLOUD_CLIENT_SECRET` the same way.

@@ -80,7 +80,8 @@ export async function readPlaylist(env: Env, id: string) {
   let next = "", ids: string[] = [];
   do { const p = await ytPlaylistPage(env, id, next); ids.push(...p.ids); next = p.next; } while (next && ids.length < 200);
   ids = [...new Set(ids)];
-  const [info, ...rows] = await Promise.all([getJson(ytUrl(env, "playlists", { part: "snippet", fields: "items/snippet/title", id })), ...[0, 50, 100, 150].map((i) => ytVideos(env, ids.slice(i, i + 50), false))]);
+  const [info, ...rows] = await Promise.all([getJson(ytUrl(env, "playlists", { part: "snippet", fields: "items/snippet/title", id })), ...[0, 50, 100, 150].map((i) => ytVideos(env, ids.slice(i, i + 50), id.startsWith("UU")))]);
+  // A channel's uploads are cut down to its music; a playlist someone made is kept whole.
   // Longer lists carry on being collected in the background, first in line.
   if (next) await env.DB.prepare("INSERT INTO crawl (id,page,pages,turn) VALUES (?,?,4,4) ON CONFLICT(id) DO NOTHING").bind(id, next).run();
   return { name: String(info.items?.[0]?.snippet?.title ?? "YouTube playlist").slice(0, 80), rows: (rows as Row[][]).flat(), more: !!next };
