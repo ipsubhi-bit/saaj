@@ -39,7 +39,11 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
         if (!ours()) return; sounding = false;
         const nearEnd = live && live.durationMs - live.ms < 1500;
         // Someone used the pause button inside the player itself.
-        if (wanted && !nearEnd && performance.now() - loadedAt > 1500) { wanted = false; sync.send({ type: "pause" }); }
+        if (!wanted || nearEnd || performance.now() - loadedAt <= 1500) return;
+        const stop = () => { wanted = false; sync.send({ type: "pause" }); };
+        // iOS pauses a video a moment before it says Saaj is being hidden. That is not someone pressing pause, and leaving is dealt with in onHide.
+        if (shell !== "iphone" || src === "me") return stop();
+        const q = qid; setTimeout(() => { if (!document.hidden && !sounding && wanted && qid === q) stop(); }, 500);
       },
       ended() { if (ours()) { sounding = false; if (src === "sc" && live && live.durationMs - live.ms > 10_000) say("SoundCloud only offers a preview of that song."); const q = qid; flush(); if (away() && nextSource() !== "me") void skipToMine(); else sync.send({ type: "ended", qid: q }); } },
       failed(final: boolean) {
