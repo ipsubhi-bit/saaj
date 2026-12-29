@@ -1,12 +1,12 @@
 name: iPhone app on an older Mac
-# The Xcode 27 Macs can be busy for hours. These run the same test on an ordinary iPhone, without the two lines that need the iPhone Duo's iOS 27.1.
+# The Xcode 27 Macs can be busy for hours, and so can other Apple-chip ones, so this uses Intel Macs. These run the same test on an ordinary iPhone, without the two lines that need the iPhone Duo's iOS 27.1.
 on: { workflow_dispatch: {} }
 permissions: { contents: read, statuses: write }
 jobs:
   test:
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 45
-    strategy: { fail-fast: false, matrix: { mac: [macos-26, macos-15] } }
+    strategy: { fail-fast: false, matrix: { mac: [macos-26-intel, macos-15-intel] } }
     steps:
       - uses: actions/checkout@v4
       - run: xcodebuild -version; ls /Applications | grep Xcode; xcrun simctl list runtimes | grep iOS
