@@ -1,6 +1,11 @@
 name: iPhone app on an older Mac
 # The Xcode 27 Macs can be busy for hours, and so can other Apple-chip ones, so this uses Intel Macs. These run the same test on an ordinary iPhone, without the two lines that need the iPhone Duo's iOS 27.1.
-on: { workflow_dispatch: { inputs: { macs: { default: '["macos-26-intel","macos-15-intel"]' } } } }
+on:
+  workflow_dispatch:
+    inputs:
+      macs: { default: '["macos-26-intel","macos-15-intel"]' }
+      standin: { default: "", description: "yes = a stand-in video instead of YouTube, which refuses most of these Macs" }
+      ios: { default: "", description: "test the app code of this older commit" }
 permissions: { contents: read, statuses: write }
 jobs:
   test:
@@ -9,6 +14,10 @@ jobs:
     strategy: { fail-fast: false, matrix: { mac: "${{ fromJSON(inputs.macs) }}" } }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: inputs.ios != ''
+        env: { IOS: "${{ inputs.ios }}" }
+        run: git checkout "$IOS" -- ios
       - run: xcodebuild -version; ls /Applications | grep Xcode; xcrun simctl list runtimes | grep iOS
       - name: Compile for the simulator
         run: |
@@ -17,9 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm ci && npm run build
+      - if: inputs.standin != ''
+        run: node scripts/standin/use.mjs
       - name: Run Saaj in the simulator
         timeout-minutes: 30
-        env: { GH_TOKEN: "${{ github.token }}" }
+        env: { GH_TOKEN: "${{ github.token }}", STANDIN: "${{ inputs.standin }}" }
         run: |
           npx wrangler d1 migrations apply saaj --local
           npx wrangler dev --port 8787 > server.log 2>&1 &

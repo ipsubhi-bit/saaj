@@ -1,0 +1,6 @@
+// Puts the stand-in player in the built page. Only for the simulator test, never for a deploy: node scripts/standin/use.mjs
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+for (const f of ["video.html", "test-video.mp4"]) copyFileSync("scripts/standin/" + f, "dist/" + f);
+const player = `<script>window.YT={Player:class{constructor(el,o){const f=document.createElement("iframe");f.allow="autoplay";f.style.cssText="width:100%;height:100%;border:0";f.src="http://127.0.0.1:"+location.port+"/video.html";el.replaceWith(f);this.f=f;this.at=0;this.long=0;addEventListener("message",e=>{const m=e.data;if(e.source!==f.contentWindow||!m||!m.standin)return;if(m.ready)return o.events.onReady();this.at=m.at;this.long=m.long;if(m.state===-1)o.events.onError({data:5});else if(m.state)o.events.onStateChange({data:m.state})})}
+say(m){this.f.contentWindow.postMessage(m,"*")}loadVideoById(v){this.say({do:"play",at:v.startSeconds||0})}cueVideoById(v){this.say({at:v.startSeconds||0})}playVideo(){this.say({do:"play"})}pauseVideo(){this.say({do:"pause"})}seekTo(s){this.say({at:s})}setVolume(){}getCurrentTime(){return this.at}getDuration(){return this.long}}}</script>`;
+writeFileSync("dist/index.html", readFileSync("dist/index.html", "utf8").replace("<head>", "<head>" + player));

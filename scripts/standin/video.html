@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#000}video{width:100%;height:100vh}</style><video id="v" playsinline loop src="test-video.mp4"></video>
+<script>
+// Stands in for YouTube's player in the simulator test: a real video with sound, inside a frame from another address.
+const tell = (state) => parent.postMessage({ standin: 1, state, at: v.currentTime, long: v.duration || 0 }, "*");
+v.onplaying = () => tell(1); v.onpause = () => tell(2); v.ontimeupdate = () => tell(0); v.onerror = () => tell(-1);
+onmessage = (e) => { const { do: d, at } = e.data ?? {}; if (at !== undefined) v.currentTime = at % 29; if (d === "play") v.play().catch(() => tell(-1)); if (d === "pause") v.pause(); };
+parent.postMessage({ standin: 1, ready: 1 }, "*");
+</script>

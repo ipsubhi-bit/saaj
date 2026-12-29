@@ -97,14 +97,17 @@ async function run(type) {
       return on;
     };
     // SoundCloud follows the same rule, so it can stand in when YouTube refuses this Mac.
-    const site = (await starts("yt")) ? "YouTube" : (await starts("sc")) ? "SoundCloud" : "";
+    // Three times with the stand-in, since what iOS does to the sound on leaving can vary.
+    for (let round = process.env.STANDIN ? 3 : 1; round > 0; round--) {
+    const site = (await starts("yt")) ? (process.env.STANDIN ? "Stand-in video " + round : "YouTube") : (await starts("sc")) ? "SoundCloud" : "";
     if (site) {
       await wait(4000); shoot(id, `${tag}-online`); const song = cur();
       sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: ${site} stops when Saaj is hidden`, await until(() => !s.state.playing || cur() !== song, 30)); await wait(20000);
       sim("launch", id, "app.saaj"); 
       // The phone's own songs take over (16 s each), so by now it must be partway through the second one.
       const took = await until(() => s.state.playing && !s.state.waiting && NAMES.includes(cur()), 40), at = s.state.positionMs + Date.now() - s.state.at, away = (Date.now() - left) / 1000, whole = Math.floor(away / 16);
-      ok(`${tag}: the phone's own songs carried on while hidden`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); await wait(3000); shoot(id, `${tag}-after-online`);
+      ok(`${tag}: the phone's own songs carried on after ${site}`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); await wait(3000); shoot(id, `${tag}-after-online`);
+    }
     }
   } else shoot(id, `${tag}-stuck`);
   ws.close();
