@@ -53,7 +53,7 @@ async function run(type) {
   const { token } = await post("/register", { email: `${tag}-${Date.now()}@example.test`, password: crypto.randomUUID() });
   const open = () => { extra = { SIMCTL_CHILD_SAAJ_TEST_TOKEN: token }; const pid = sim("launch", id, "app.saaj"); extra = {}; console.log("   launched", pid); };
   open();
-  let s = { devices: [] }; const ws = new WebSocket("ws://localhost:8787/api/ws", ["saaj", token]); ws.onmessage = (e) => { if (e.data !== "pong") s = JSON.parse(e.data); }; await new Promise((r) => (ws.onopen = r));
+  let s = { devices: [] }; let ws; for (let i = 0; i < 10; i++) { ws = new WebSocket("ws://localhost:8787/api/ws", ["saaj", token]); if (await new Promise((r) => { ws.onopen = () => r(true); ws.onerror = ws.onclose = () => r(false); setTimeout(() => r(false), 20000); })) break; await wait(3000); } ws.onmessage = (e) => { if (e.data !== "pong") s = JSON.parse(e.data); };
   const send = (m) => ws.send(JSON.stringify(m)), cur = () => s.state?.queue[s.state.index]?.title, phone = () => s.devices.find((d) => d.kind === "iphone");
   send({ type: "hello", device: { id: "test-pc", name: "Test PC", kind: "windows" } });
   // On an overloaded Mac the first launch can be lost; a crash is never excused.
