@@ -108,7 +108,7 @@ async function run(type) {
     }
   } else shoot(id, `${tag}-stuck`);
   ws.close();
-  try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "3m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
+  try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "4m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
   sim("shutdown", id);
 }
 for (const t of [duo, plain].filter((t) => t?.name.includes(only))) await run(t).catch((e) => ok(t.name, false, e.message.slice(0, 900)));

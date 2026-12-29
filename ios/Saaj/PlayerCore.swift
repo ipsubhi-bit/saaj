@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import os
 import UIKit
 
 /// Plays the listener's own files: with the screen locked, from headphones and in the car.
@@ -17,6 +18,8 @@ import UIKit
     private let player = AVPlayer()
     private var owner = Owner.page, turn = 0, playing: Song?, qid = "", trackId = "", from = "", upNext: [Next] = [], standby: [Next] = [], carQueue: [Song] = [], carIndex = 0
     private var ids: [String: String] = [:], last = Heard(), met = false, told: Told?, saidAt = Date.distantPast, addedAt = Date.distantPast, settle: Task<Void, Never>?, extra = UIBackgroundTaskIdentifier.invalid
+    /// Set when somebody asked for silence, so a song that is only cut off can be told apart from one that was paused.
+    private var stopped = false, starting: Task<Void, Never>?
     private var holding = false { didSet { if oldValue, !holding { link.close(); met = false; told = nil } } }
     private var visible = true, failed = false, watches: [NSKeyValueObservation] = [], itemWatch: NSKeyValueObservation?, sleep: Task<Void, Never>?
 
@@ -72,7 +75,7 @@ import UIKit
         // The page keeps this timer too; here it covers the time the page is frozen.
         case "sleep":
             sleep?.cancel(); sleep = nil
-            if let ms = m["ms"] as? Double, ms > 0 { sleep = Task { try? await Task.sleep(for: .milliseconds(Int(ms))); if !Task.isCancelled, alone, owner == .page { player.pause() } } }
+            if let ms = m["ms"] as? Double, ms > 0 { sleep = Task { try? await Task.sleep(for: .milliseconds(Int(ms))); if !Task.isCancelled, alone, owner == .page { stopped = true; player.pause() } } }
         case "settled": holding = false; report()
         default: break
         }
@@ -90,7 +93,7 @@ import UIKit
         if !now {
             holding = player.rate > 0
             last = Heard(qid: holding ? qid : from)
-            if !holding, let first = standby.first { holding = true; qid = first.qid; trackId = first.id; upNext = Array(standby.dropFirst()); start(first.song, at: 0, play: true) }
+            if !holding, let first = standby.first { holding = true; qid = first.qid; trackId = first.id; upNext = Array(standby.dropFirst()); start(first.song, at: 0, play: true); ensure() }
             standby = []
             if holding { link.open() }
         } else if holding {
@@ -98,6 +101,32 @@ import UIKit
             // If the page cannot reconnect, hand control back anyway.
             Task { try? await Task.sleep(for: .seconds(12)); if visible { holding = false; report() } }
         }
+    }
+
+    /// Closing YouTube or SoundCloud can take the phone's sound away from the song that has just taken over, so make sure it is really heard.
+    private func ensure() {
+        stopped = false; keepAwake()
+        starting?.cancel()
+        starting = Task {
+            var before = -1, stuck = 0
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, holding, !visible, !stopped else { break }
+                let now = ms, moving = player.timeControlStatus == .playing && now != before
+                note("takeover status=\(player.timeControlStatus.rawValue) rate=\(player.rate) ms=\(now) waiting=\(player.reasonForWaitingToPlay?.rawValue ?? "-")")
+                before = now
+                if moving { stuck = 0; continue }
+                stuck += 1
+                // The first look may only be early. After that ask for the sound again, and then open the file afresh.
+                if stuck == 2 { player.pause(); resume() } else if stuck > 2, let song = playing { start(song, at: Double(now), play: true) }
+            }
+            if !Task.isCancelled { starting = nil }
+        }
+    }
+    private func note(_ s: String) {
+        #if DEBUG
+        Logger(subsystem: "app.saaj", category: "player").error("SAAJ \(s, privacy: .public)")
+        #endif
     }
 
     // MARK: From the car
@@ -112,7 +141,11 @@ import UIKit
     // MARK: Playback
 
     private var ms: Int { let t = player.currentTime(); return t.isNumeric ? Int(t.seconds * 1000) : 0 }
-    private func resume() { try? AVAudioSession.sharedInstance().setActive(true); player.play() }
+    private func resume() {
+        stopped = false
+        do { try AVAudioSession.sharedInstance().setActive(true) } catch { note("no sound session: \(error.localizedDescription)") }
+        player.play()
+    }
     private func seek(_ to: Int) { player.seek(to: CMTime(value: CMTimeValue(to), timescale: 1000), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in Task { @MainActor in self?.report(); self?.showNow() } } }
 
     private func start(_ song: Song, at ms: Double, play: Bool) {
@@ -137,7 +170,7 @@ import UIKit
             carIndex = (carIndex + 1) % carQueue.count; start(carQueue[carIndex], at: 0, play: true)
         } else if !upNext.isEmpty {
             let n = upNext.removeFirst(); qid = n.qid; trackId = n.id; start(n.song, at: 0, play: true); changed()
-        } else { player.pause() }
+        } else { stopped = true; player.pause() }
     }
 
     @objc private func itemEnded(_ n: Notification) {
@@ -146,6 +179,7 @@ import UIKit
     }
 
     @objc private func interrupted(_ n: Notification) {
+        note("interruption \(n.userInfo ?? [:])")
         guard let raw = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt, AVAudioSession.InterruptionType(rawValue: raw) == .ended else { return }
         let o = AVAudioSession.InterruptionOptions(rawValue: n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
         if o.contains(.shouldResume) { resume() }
@@ -156,7 +190,7 @@ import UIKit
         if !alone { send?(["t": "button", "name": name]); return .success }
         switch name {
         case "play": resume()
-        case "pause": player.pause()
+        case "pause": stopped = true; player.pause()
         case "next": advance()
         default:
             if owner == .car, ms < 4000, carIndex > 0 { carIndex -= 1; start(carQueue[carIndex], at: 0, play: true) } else { seek(0) }
@@ -174,7 +208,7 @@ import UIKit
         let now = queue.indices.contains(index) ? queue[index] : [:], q = now["qid"] as? String ?? "", id = now["id"] as? String ?? ""
         let active = s["activeId"] as? String, on = s["playing"] as? Bool ?? false, cue = s["cue"] as? Double ?? 0
         let next = Heard(qid: q, playing: on, elsewhere: active != nil && active != link.device, cue: cue), before = last
-        if next.elsewhere { met = true; last = next; told = nil; player.pause(); return }
+        if next.elsewhere { met = true; last = next; told = nil; stopped = true; player.pause(); return }
         if let t = told, Date().timeIntervalSince(t.at) < 4 {
             guard q == t.qid || id == t.id, on == t.playing else { return }
             // A song that was not in the queue gets its place there now.
@@ -187,14 +221,14 @@ import UIKit
         if on, !(s["waiting"] as? Bool ?? false), let sent = m["now"] as? Double, let since = s["at"] as? Double { at += max(0, sent - since) }
         if before.elsewhere || (q != before.qid && q != qid) {
             // Another device chose a song. Only files on this phone can play unseen, so anything else gives way to the next one.
-            if !on { if let song = local(id) { qid = q; trackId = id; start(song, at: at, play: false) } else { player.pause(); qid = q } }
+            if !on { if let song = local(id) { qid = q; trackId = id; stopped = true; start(song, at: at, play: false) } else { stopped = true; player.pause(); qid = q } }
             else if let song = local(id) { qid = q; trackId = id; start(song, at: at, play: true) }
             else if !upNext.isEmpty { advance() }
-            else { player.replaceCurrentItem(with: nil); playing = nil; qid = q; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+            else { stopped = true; player.replaceCurrentItem(with: nil); playing = nil; qid = q; MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
         } else {
             if let c = before.cue, c != cue, q == qid { seek(Int(at)) }
             // With no device in charge the account only lost touch with this phone for a while; nobody pressed pause.
-            if before.playing, !on, active != nil { player.pause() } else if !before.playing, on, player.rate == 0 { resume() }
+            if before.playing, !on, active != nil { stopped = true; player.pause() } else if !before.playing, on, player.rate == 0 { resume() }
         }
         tell()
         // The account's clock waits until the phone confirms sound.
@@ -224,12 +258,14 @@ import UIKit
     private func changed() {
         guard linked else { return }
         // iOS lets the app run only a little longer once the music stops, so ask for time to tell the account.
-        if player.rate == 0, extra == .invalid {
-            extra = UIApplication.shared.beginBackgroundTask { [weak self] in self?.rest() }
-            Task { try? await Task.sleep(for: .seconds(25)); rest() }
-        }
+        if player.rate == 0 { keepAwake() }
         settle?.cancel()
         settle = Task { try? await Task.sleep(for: .milliseconds(400)); if !Task.isCancelled { tell() } }
+    }
+    private func keepAwake() {
+        guard extra == .invalid else { return }
+        extra = UIApplication.shared.beginBackgroundTask { [weak self] in self?.rest() }
+        Task { try? await Task.sleep(for: .seconds(25)); rest() }
     }
     private func rest() { if extra != .invalid { UIApplication.shared.endBackgroundTask(extra); extra = .invalid } }
 
@@ -240,7 +276,7 @@ import UIKit
         if let song = playing, qid != last.qid || (on && !last.playing) {
             told = Told(qid: qid, id: trackId, playing: on)
             link.send(["type": "here", "qid": qid, "ms": ms, "durationMs": song.durationMs, "playing": on, "track": ["id": trackId, "title": song.title, "artist": song.artist, "durationMs": song.durationMs] as [String: Any]])
-        } else if !on, last.playing { told = Told(qid: qid, id: trackId, playing: false); link.send(["type": "pause"]) }
+        } else if !on, last.playing, starting == nil || stopped { told = Told(qid: qid, id: trackId, playing: false); link.send(["type": "pause"]) }
     }
     private func say() {
         guard linked, met, !awaiting, qid == last.qid, let song = playing else { return }
