@@ -40,7 +40,7 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
         const nearEnd = live && live.durationMs - live.ms < 1500;
         // Someone used the pause button inside the player itself.
         if (!wanted || nearEnd || performance.now() - loadedAt <= 1500) return;
-        const stop = () => { wanted = false; sync.send({ type: "pause" }); };
+        const stop = () => { wanted = false; sync.send({ type: "pause", qid }); };
         // iOS pauses a video a moment before it says Saaj is being hidden. That is not someone pressing pause, and leaving is dealt with in onHide.
         if (shell !== "iphone" || src === "me") return stop();
         const q = qid; setTimeout(() => { if (!document.hidden && !sounding && wanted && qid === q) stop(); }, 500);
@@ -90,7 +90,7 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
       }
       // The iPhone app starts the first of these itself, because iOS may freeze this page at once.
       if (!next.length) left = { qid, ms: live?.ms || position(s, sync.now()), at: Date.now() };
-      live?.pause(); wanted = false; if (!given) sync.send({ type: "pause" });
+      live?.pause(); wanted = false; if (!given) sync.send({ type: "pause", qid });
     } return; }
     const was = left; left = null;
     if (!native || !was || Date.now() - was.at > RESUME_MS) return;
@@ -168,7 +168,7 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
         const s = sync.snap.state, t = current(s);
         if (s.activeId !== sync.deviceId || !t) { release(); continue; }
         // Another device may ask for an online song while this phone's screen is elsewhere; it cannot play unseen.
-        if (away() && s.playing && t.source !== "me") { if (live && wanted) live.pause(); wanted = false; sync.send({ type: "pause" }); continue; }
+        if (away() && s.playing && t.source !== "me") { if (live && wanted) live.pause(); wanted = false; sync.send({ type: "pause", qid: t.qid }); continue; }
         if (t.qid !== qid) {
           // Nothing loads until play is pressed, so opening the app never starts a player by itself.
           if (!s.playing) { release(); continue; }

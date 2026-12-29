@@ -19,6 +19,8 @@ import UIKit
     private var owner = Owner.page, turn = 0, playing: Song?, qid = "", trackId = "", from = "", upNext: [Next] = [], standby: [Next] = [], carQueue: [Song] = [], carIndex = 0
     private var ids: [String: String] = [:], last = Heard(), met = false, told: Told?, saidAt = Date.distantPast, addedAt = Date.distantPast, settle: Task<Void, Never>?, extra = UIBackgroundTaskIdentifier.invalid
     /// Set when somebody asked for silence, so a song that is only cut off can be told apart from one that was paused.
+    /// True from the moment a song here replaces an online one until the account has heard of it.
+    private var replacing = false
     private var stopped = false, starting: Task<Void, Never>?
     private var holding = false { didSet { if oldValue, !holding { link.close(); met = false; told = nil } } }
     private var visible = true, failed = false, watches: [NSKeyValueObservation] = [], itemWatch: NSKeyValueObservation?, sleep: Task<Void, Never>?
@@ -49,6 +51,7 @@ import UIKit
     // MARK: From the page
 
     func receive(_ m: [String: Any]) {
+        if !visible { note("page says \(m["t"] ?? "?") qid=\(m["qid"] ?? "-")") }
         switch m["t"] as? String {
         case "load":
             guard let uri = m["uri"] as? String, let song = Library.shared.song(uri) else { return }
@@ -92,8 +95,8 @@ import UIKit
         guard owner == .page else { return }
         if !now {
             holding = player.rate > 0
-            last = Heard(qid: holding ? qid : from)
-            if !holding, let first = standby.first { holding = true; qid = first.qid; trackId = first.id; upNext = Array(standby.dropFirst()); start(first.song, at: 0, play: true); ensure() }
+            last = Heard(qid: holding ? qid : from); replacing = false
+            if !holding, let first = standby.first { holding = true; qid = first.qid; trackId = first.id; upNext = Array(standby.dropFirst()); start(first.song, at: 0, play: true); replacing = true; ensure() }
             standby = []
             if holding { link.open() }
         } else if holding {
@@ -208,6 +211,8 @@ import UIKit
         let now = queue.indices.contains(index) ? queue[index] : [:], q = now["qid"] as? String ?? "", id = now["id"] as? String ?? ""
         let active = s["activeId"] as? String, on = s["playing"] as? Bool ?? false, cue = s["cue"] as? Double ?? 0
         let next = Heard(qid: q, playing: on, elsewhere: active != nil && active != link.device, cue: cue), before = last
+        note("account q=\(q) id=\(id.prefix(8)) on=\(on) active=\(active ?? "-") me=\(link.device) cue=\(cue) here=\(qid) from=\(from) told=\(told?.qid ?? "-") rate=\(player.rate)")
+        if q != from { replacing = false }
         if next.elsewhere { met = true; last = next; told = nil; stopped = true; player.pause(); return }
         if let t = told, Date().timeIntervalSince(t.at) < 4 {
             guard q == t.qid || id == t.id, on == t.playing else { return }
@@ -215,6 +220,8 @@ import UIKit
             qid = q; told = nil; met = true; last = next; plan(queue, index, s); return
         }
         told = nil; met = true; last = next
+        // The online player pausing as it closes is not somebody pausing the song that took its place.
+        if replacing { tell(); return }
         player.volume = Float((s["volume"] as? Double ?? 100) / 100)
         plan(queue, index, s)
         var at = s["positionMs"] as? Double ?? 0
@@ -275,8 +282,9 @@ import UIKit
         let on = player.rate > 0
         if let song = playing, qid != last.qid || (on && !last.playing) {
             told = Told(qid: qid, id: trackId, playing: on)
+            note("tell here \(qid) on=\(on)")
             link.send(["type": "here", "qid": qid, "ms": ms, "durationMs": song.durationMs, "playing": on, "track": ["id": trackId, "title": song.title, "artist": song.artist, "durationMs": song.durationMs] as [String: Any]])
-        } else if !on, last.playing, starting == nil || stopped { told = Told(qid: qid, id: trackId, playing: false); link.send(["type": "pause"]) }
+        } else if !on, last.playing, starting == nil || stopped { note("tell pause"); told = Told(qid: qid, id: trackId, playing: false); link.send(["type": "pause"]) }
     }
     private func say() {
         guard linked, met, !awaiting, qid == last.qid, let song = playing else { return }

@@ -23,6 +23,7 @@ it("cleans titles", () => {
 it("carries on through the other files when the queue runs out", () => { const f = ["a", "b", "c", "d"].map((id) => ({ id })); expect(afterQueue(f, "c", new Set(["c", "a"])).map((x) => x.id)).toEqual(["d", "b"]); });
 it("mixes files the same way for one seed", () => { const f = [..."abcdefgh"].map((id) => ({ id })), a = mixed(f, "s1"); expect(mixed(f, "s1")).toEqual(a); expect(mixed(f, "s2")).not.toEqual(a); expect(new Set(a).size).toBe(8); });
 describe("the iPhone app playing alone", () => {
+  it("a pause meant for the song before does not stop this one", () => { const s = start(), old = s.queue[0].qid, n = here(s, { qid: s.queue[1].qid }); expect(reduce(n, { type: "pause", qid: old }, "phone", 6000)).toBe(n); expect(reduce(n, { type: "pause", qid: q(n) }, "phone", 6000).playing).toBe(false); expect(reduce(n, { type: "pause" }, "pc", 6000).playing).toBe(false); });
   const here = (s: State, x: object, from = "phone") => reduce(s, { type: "here", qid: "?", ms: 3000, durationMs: 90_000, playing: true, ...x } as any, from, 5000);
   const mineTrack = { id: "me:" + "a".repeat(32), title: "Mine", artist: "Me", durationMs: 90_000 };
   it("moves the account to the song it is on without steering it", () => {

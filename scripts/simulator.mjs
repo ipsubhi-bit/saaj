@@ -53,7 +53,7 @@ async function run(type) {
   const { token } = await post("/register", { email: `${tag}-${Date.now()}@example.test`, password: crypto.randomUUID() });
   const open = () => { extra = { SIMCTL_CHILD_SAAJ_TEST_TOKEN: token }; const pid = sim("launch", id, "app.saaj"); extra = {}; console.log("   launched", pid); };
   open();
-  let s = { devices: [] }; let ws; for (let i = 0; i < 10; i++) { ws = new WebSocket("ws://localhost:8787/api/ws", ["saaj", token]); if (await new Promise((r) => { ws.onopen = () => r(true); ws.onerror = ws.onclose = () => r(false); setTimeout(() => r(false), 20000); })) break; await wait(3000); } ws.onmessage = (e) => { if (e.data !== "pong") s = JSON.parse(e.data); };
+  let s = { devices: [] }; let ws; for (let i = 0; i < 10; i++) { ws = new WebSocket("ws://localhost:8787/api/ws", ["saaj", token]); if (await new Promise((r) => { ws.onopen = () => r(true); ws.onerror = ws.onclose = () => r(false); setTimeout(() => r(false), 20000); })) break; await wait(3000); } let trace = null, shown = ""; ws.onmessage = (e) => { if (e.data === "pong") return; s = JSON.parse(e.data); const z = s.state, l = [z.queue[z.index]?.title, z.queue[z.index]?.source, z.playing ? "playing" : "paused", z.waiting ? "waiting" : "", z.activeId?.slice(0, 8), "cue" + z.cue, s.devices.length + " devices"].join(" "); if (trace && l !== shown) trace.push(new Date().toISOString().slice(17, 23) + " " + l); shown = l; };
   const send = (m) => ws.send(JSON.stringify(m)), cur = () => s.state?.queue[s.state.index]?.title, phone = () => s.devices.find((d) => d.kind === "iphone");
   send({ type: "hello", device: { id: "test-pc", name: "Test PC", kind: "windows" } });
   // On an overloaded Mac the first launch can be lost; a crash is never excused.
@@ -101,7 +101,7 @@ async function run(type) {
     for (let round = process.env.STANDIN ? 3 : 1; round > 0; round--) {
     const site = (await starts("yt")) ? (process.env.STANDIN ? "Stand-in video " + round : "YouTube") : (await starts("sc")) ? "SoundCloud" : "";
     if (site) {
-      await wait(4000); shoot(id, `${tag}-online${round}`); const song = cur();
+      await wait(4000); shoot(id, `${tag}-online${round}`); const song = cur(); trace = []; shown = "";
       sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: ${site} stops when Saaj is hidden`, await until(() => !s.state.playing || cur() !== song, 30));
       await wait(6000);
       // What the app is doing right now: a frozen app shows the call it is stuck in.
@@ -110,7 +110,7 @@ async function run(type) {
       sim("launch", id, "app.saaj"); 
       // The phone's own songs take over (16 s each), so by now it must be partway through the second one.
       const took = await until(() => s.state.playing && !s.state.waiting && NAMES.includes(cur()), 40), at = s.state.positionMs + Date.now() - s.state.at, away = (Date.now() - left) / 1000, whole = Math.floor(away / 16);
-      ok(`${tag}: the phone's own songs carried on after ${site}`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); await wait(3000); shoot(id, `${tag}-after-online${round}`);
+      ok(`${tag}: the phone's own songs carried on after ${site}`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); console.log("   trace", JSON.stringify(trace), "now", s.state.playing, cur()); trace = null; await wait(3000); shoot(id, `${tag}-after-online${round}`);
     }
     }
   } else shoot(id, `${tag}-stuck`);

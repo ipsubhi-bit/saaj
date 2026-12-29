@@ -11,7 +11,9 @@ export type State = {
   waiting?: boolean;
 };
 export type Cmd =
-  | { type: "play" | "pause" | "next" | "prev" | "shuffle" | "clear" }
+  | { type: "play" | "next" | "prev" | "shuffle" | "clear" }
+  /** With a qid, only that song is paused: a player that is closing must not stop the song that took over. */
+  | { type: "pause"; qid?: string }
   | { type: "seek"; ms: number }
   | { type: "volume"; value: number }
   | { type: "repeat"; mode: State["repeat"] }
@@ -58,7 +60,7 @@ export function reduce(s: State, cmd: Cmd, from: string, now: number, random = M
   const isPlayer = from === s.activeId;
   switch (cmd.type) {
     case "play": if (!n.queue.length) return s; claim(); n.playing = true; n.fails = 0; return n;
-    case "pause": n.playing = false; return n;
+    case "pause": if (cmd.qid && current(s)?.qid !== cmd.qid) return s; n.playing = false; return n;
     case "seek": n.positionMs = num(cmd.ms, 0, n.durationMs || 864e5); n.cue++; return n;
     case "volume": n.volume = Math.round(num(cmd.value, 0, 100)); return n;
     case "repeat": if (!["off", "all", "one"].includes(cmd.mode)) return s; n.repeat = cmd.mode; return n;
