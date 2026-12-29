@@ -101,17 +101,21 @@ async function run(type) {
     for (let round = process.env.STANDIN ? 3 : 1; round > 0; round--) {
     const site = (await starts("yt")) ? (process.env.STANDIN ? "Stand-in video " + round : "YouTube") : (await starts("sc")) ? "SoundCloud" : "";
     if (site) {
-      await wait(4000); shoot(id, `${tag}-online`); const song = cur();
-      sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: ${site} stops when Saaj is hidden`, await until(() => !s.state.playing || cur() !== song, 30)); await wait(20000);
+      await wait(4000); shoot(id, `${tag}-online${round}`); const song = cur();
+      sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: ${site} stops when Saaj is hidden`, await until(() => !s.state.playing || cur() !== song, 30));
+      await wait(6000);
+      // What the app is doing right now: a frozen app shows the call it is stuck in.
+      if (process.env.STANDIN) try { const pid = sim("spawn", id, "launchctl", "list").split("\n").find((l) => l.includes("app.saaj"))?.split(/\s/)[0]; execFileSync("sample", [pid, "2", "-file", `${shots}/${tag}-sample${round}.txt`], { timeout: 60000, stdio: "ignore" }); console.log("   sampled", pid, "after", Math.round((Date.now() - left) / 1000), "s"); } catch (e) { console.log("   no sample", e.message.slice(0, 200)); }
+      await wait(14000);
       sim("launch", id, "app.saaj"); 
       // The phone's own songs take over (16 s each), so by now it must be partway through the second one.
       const took = await until(() => s.state.playing && !s.state.waiting && NAMES.includes(cur()), 40), at = s.state.positionMs + Date.now() - s.state.at, away = (Date.now() - left) / 1000, whole = Math.floor(away / 16);
-      ok(`${tag}: the phone's own songs carried on after ${site}`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); await wait(3000); shoot(id, `${tag}-after-online`);
+      ok(`${tag}: the phone's own songs carried on after ${site}`, took && Math.min(Math.abs(at / 1000 - (away - whole * 16)), 16 - Math.abs(at / 1000 - (away - whole * 16))) < 6, song + " > " + cur() + " " + Math.round(at) + " ms after " + away.toFixed(1) + " s"); await wait(3000); shoot(id, `${tag}-after-online${round}`);
     }
     }
   } else shoot(id, `${tag}-stuck`);
   ws.close();
-  try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", "4m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
+  try { writeFileSync(`${shots}/${tag}.log`, execFileSync("xcrun", ["simctl", "spawn", id, "log", "show", "--last", process.env.STANDIN ? "9m" : "4m", "--style", "compact", "--predicate", 'process == "Saaj" AND messageType >= 16'], { maxBuffer: 5e7 })); } catch { /* log is only a help */ }
   sim("shutdown", id);
 }
 for (const t of [duo, plain].filter((t) => t?.name.includes(only))) await run(t).catch((e) => ok(t.name, false, e.message.slice(0, 900)));
