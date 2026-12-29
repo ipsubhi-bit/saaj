@@ -28,7 +28,7 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         let c = WKWebViewConfiguration()
         c.allowsInlineMediaPlayback = true
         c.mediaTypesRequiringUserActionForPlayback = [] // lets another device start music here
-        c.userContentController.addUserScript(WKUserScript(source: "window.saajShell='iphone';window.saajNative={onmessage:null,postMessage:m=>webkit.messageHandlers.saaj.postMessage(m)};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        c.userContentController.addUserScript(WKUserScript(source: "window.saajShell='iphone';window.saajLink=true;window.saajNative={onmessage:null,postMessage:m=>webkit.messageHandlers.saaj.postMessage(m)};", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         c.userContentController.add(self, name: "saaj")
         #if DEBUG
         // Lets the automated simulator test start already signed in to its own throwaway account.
@@ -82,6 +82,8 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
         guard trusted(message.frameInfo), let s = message.body as? String, let m = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String: Any] else { return }
         switch m["t"] as? String {
         case "list": sendFiles()
+        // Lets the app keep in touch with the account while iOS has the page asleep. The address is always this app's own server.
+        case "link": PlayerCore.shared.link.set(base: origin(server), token: m["token"] as? String ?? "", device: m["id"] as? String ?? "", name: m["name"] as? String ?? "iPhone app")
         case "pick":
             let p = UIDocumentPickerViewController(forOpeningContentTypes: [.audio], asCopy: true)
             p.allowsMultipleSelection = true; p.delegate = self; present(p, animated: true)

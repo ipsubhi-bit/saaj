@@ -62,6 +62,18 @@ async function run(type) {
     const sent = Date.now(); send({ type: "pause" });
     const stopped = await until(() => !s.state.playing, 15), took = Date.now() - sent; await wait(5000);
     ok(`${tag}: pause from another device, and it stays paused`, stopped && !s.state.playing, took + " ms"); shoot(id, `${tag}-back`);
+    // Other devices steer the phone while it is hidden. The account says "paused" at once either way, so what counts is where the phone's own player was when it came back.
+    const pos = () => s.state.positionMs + (s.state.playing && !s.state.waiting ? Date.now() - s.state.at : 0);
+    send({ type: "set", tracks: Array(12).fill(mine).flat(), index: 0 }); await until(() => s.state.playing && !s.state.waiting && cur() === "Alpha", 30); await wait(3000);
+    sim("launch", id, "com.apple.Preferences"); await wait(6000);
+    send({ type: "jump", qid: s.state.queue[2].qid }); await until(() => cur() === "Charlie", 5);
+    ok(`${tag}: hidden, plays the song another device picks`, await until(() => cur() === "Charlie" && s.state.playing && !s.state.waiting, 15), JSON.stringify({ t: cur(), w: s.state.waiting, ms: Math.round(pos()) }));
+    const seen = s.state.index; ok(`${tag}: hidden, tells other devices about the next song`, await until(() => s.state.index > seen && s.state.playing, 40), cur()); await wait(2000);
+    send({ type: "pause" }); await until(() => !s.state.playing, 5); const held = { t: cur(), ms: pos() }; await wait(8000);
+    ok(`${tag}: hidden, stays paused`, !s.state.playing && cur() === held.t);
+    send({ type: "play" }); await wait(3000); send({ type: "pause" }); await until(() => !s.state.playing, 5); const again = { t: cur(), ms: pos() }; await wait(6000);
+    sim("launch", id, "app.saaj"); await wait(9000);
+    ok(`${tag}: hidden, really stopped when another device paused it`, !s.state.playing && cur() === again.t && Math.abs(pos() - again.ms) < 2500, JSON.stringify({ first: held, again, back: { t: cur(), ms: Math.round(pos()) } })); shoot(id, `${tag}-steered`);
     // YouTube has to stop while it cannot be seen, and the phone's own songs take over. Shared Macs are sometimes refused by YouTube, so that alone is not a failure.
     const online = (await post("/home", null, token)).shelves?.flatMap((x) => x.tracks) ?? [], starts = async (src) => {
       const list = online.filter((t) => t.source === src).slice(0, 5); if (!list.length) return false;
@@ -74,7 +86,7 @@ async function run(type) {
     const site = (await starts("yt")) ? "YouTube" : (await starts("sc")) ? "SoundCloud" : "";
     if (site) {
       await wait(4000); shoot(id, `${tag}-online`); const song = cur();
-      sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: ${site} stops when Saaj is hidden`, await until(() => !s.state.playing, 30)); await wait(20000);
+      sim("launch", id, "com.apple.Preferences"); const left = Date.now(); ok(`${tag}: ${site} stops when Saaj is hidden`, await until(() => !s.state.playing || cur() !== song, 30)); await wait(20000);
       sim("launch", id, "app.saaj"); 
       // The phone's own songs take over (16 s each), so by now it must be partway through the second one.
       const took = await until(() => s.state.playing && !s.state.waiting && NAMES.includes(cur()), 40), at = s.state.positionMs + Date.now() - s.state.at, away = (Date.now() - left) / 1000, whole = Math.floor(away / 16);

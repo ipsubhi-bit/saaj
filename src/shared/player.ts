@@ -21,7 +21,9 @@ export type Cmd =
   | { type: "add" | "playNext"; tracks: Track[] }
   /** The three below are only accepted from the device that is playing. */
   | { type: "report"; qid: string; ms: number; durationMs: number }
-  | { type: "ended" | "failed"; qid: string };
+  | { type: "ended" | "failed"; qid: string }
+  /** The iPhone app, playing alone while its page sleeps, says which song it is on. */
+  | { type: "here"; qid: string; track?: Track; ms: number; durationMs: number; playing: boolean };
 
 export const MAX_QUEUE = 200;
 export const initial = (): State => ({ rev: 0, queue: [], index: 0, playing: false, positionMs: 0, at: 0, durationMs: 0, volume: 80, repeat: "off", activeId: null, fails: 0, cue: 0 });
@@ -98,6 +100,20 @@ export function reduce(s: State, cmd: Cmd, from: string, now: number, random = M
     case "report":
       if (!isPlayer || current(s)?.qid !== cmd.qid) return s;
       n.durationMs = num(cmd.durationMs, 0, 864e5) || n.durationMs; n.positionMs = num(cmd.ms, 0, n.durationMs || 864e5); n.fails = 0; n.waiting = false; return n;
+    case "here": {
+      if (s.playing && s.activeId && !isPlayer) return s;
+      let i = n.queue.findIndex((t) => t.qid === cmd.qid);
+      if (i < 0) {
+        const add = cleanTracks([cmd.track]);
+        if (!add.length) return s;
+        i = n.queue.length ? n.index + 1 : 0;
+        n.queue = [...n.queue.slice(0, i), ...add, ...n.queue.slice(i)];
+        if (n.queue.length > MAX_QUEUE) { if (i > 0) { n.queue = n.queue.slice(1); i--; } else n.queue = n.queue.slice(0, MAX_QUEUE); }
+      }
+      // The cue stays as it is: this follows the music, it does not steer it.
+      n.index = i; n.activeId = from; n.playing = cmd.playing !== false; n.waiting = false; n.fails = 0;
+      n.durationMs = num(cmd.durationMs, 0, 864e5) || n.queue[i].durationMs; n.positionMs = num(cmd.ms, 0, n.durationMs || 864e5); return n;
+    }
     case "ended": case "failed": {
       if (!isPlayer || current(s)?.qid !== cmd.qid) return s;
       if (cmd.type === "failed" && ++n.fails >= 5) { n.playing = false; return n; }

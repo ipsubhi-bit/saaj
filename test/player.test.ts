@@ -22,3 +22,18 @@ it("cleans titles", () => {
 });
 it("carries on through the other files when the queue runs out", () => { const f = ["a", "b", "c", "d"].map((id) => ({ id })); expect(afterQueue(f, "c", new Set(["c", "a"])).map((x) => x.id)).toEqual(["d", "b"]); });
 it("mixes files the same way for one seed", () => { const f = [..."abcdefgh"].map((id) => ({ id })), a = mixed(f, "s1"); expect(mixed(f, "s1")).toEqual(a); expect(mixed(f, "s2")).not.toEqual(a); expect(new Set(a).size).toBe(8); });
+describe("the iPhone app playing alone", () => {
+  const here = (s: State, x: object, from = "phone") => reduce(s, { type: "here", qid: "?", ms: 3000, durationMs: 90_000, playing: true, ...x } as any, from, 5000);
+  const mineTrack = { id: "me:" + "a".repeat(32), title: "Mine", artist: "Me", durationMs: 90_000 };
+  it("moves the account to the song it is on without steering it", () => {
+    const s = start(), n = here(s, { qid: s.queue[2].qid });
+    expect(n).toMatchObject({ index: 2, positionMs: 3000, playing: true, waiting: false, cue: s.cue, activeId: "phone" });
+  });
+  it("puts a file that was not queued after the song it replaced", () => {
+    const s = start(), n = here(s, { qid: "file:x", track: mineTrack });
+    expect(n.queue.map((x) => x.title)).toEqual(["T1", "Mine", "T2", "T3"]); expect(current(n)!.title).toBe("Mine");
+    expect(here(s, { qid: "file:x" })).toBe(s);
+  });
+  it("never takes the music from another device", () => { const s = start(); expect(here(s, { qid: s.queue[1].qid }, "other")).toBe(s); });
+  it("keeps to the queue limit", () => { let s = start(); s = reduce(s, { type: "add", tracks: Array.from({ length: 300 }, (_, i) => t(i + 10)) }, "phone", 2000); const n = here({ ...s, index: 5 }, { qid: "file:x", track: mineTrack }); expect(n.queue.length).toBe(200); expect(current(n)!.title).toBe("Mine"); });
+});

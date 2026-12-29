@@ -13,12 +13,13 @@ struct Song: Equatable {
 /// Music the listener has copied into Saaj, from the Files app or a computer.
 @MainActor final class Library {
     static let shared = Library()
-    private(set) var songs: [Song] = []
+    private(set) var songs: [Song] = [] { didSet { byUri = Dictionary(songs.map { ($0.uri, $0) }, uniquingKeysWith: { a, _ in a }) } }
+    private var byUri: [String: Song] = [:]
     private var cache: [String: Song] = [:]
     private static let types: Set<String> = ["mp3", "m4a", "aac", "flac", "wav", "aif", "aiff", "caf"]
     private let folder = URL.documentsDirectory.resolvingSymlinksInPath()
 
-    func song(_ uri: String) -> Song? { songs.first { $0.uri == uri } }
+    func song(_ uri: String) -> Song? { byUri[uri] }
 
     func scan() async -> [Song] {
         var found: [Song] = [], next: [String: Song] = [:]

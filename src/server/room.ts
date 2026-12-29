@@ -67,7 +67,8 @@ export class PlayerRoom extends DurableObject<Env> {
   /** A short signal drop keeps the music going; a device that stays gone pauses the queue where it left off. */
   alarm() {
     const lost = this.ctx.storage.kv.get<{ id: string; at: number }>("lost");
-    if (!lost || lost.id !== this.state.activeId || this.devices().some((d) => d.id === lost.id)) return;
+    // Someone who pressed pause in the meantime already stopped it; keep the device, so it learns of that when it returns.
+    if (!lost || !this.state.playing || lost.id !== this.state.activeId || this.devices().some((d) => d.id === lost.id)) return;
     this.save({ ...reduce(this.state, { type: "pause" }, "", lost.at), activeId: null });
     this.broadcast();
   }

@@ -1,7 +1,7 @@
 import { afterQueue, current, mixed, position, type Track } from "../shared/player";
 import { mine, native, shell } from "./files";
 import { type Player, myFiles, soundcloud, youtube } from "./players";
-import { api, sync } from "./sync";
+import { api, session, sync } from "./sync";
 
 export const prefs = {
   get adventure() { return Number(localStorage.getItem("saaj.adventure") ?? 40); }, set adventure(v) { localStorage.setItem("saaj.adventure", String(v)); },
@@ -52,6 +52,9 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
   };
   /** On a phone, YouTube and SoundCloud players only run while Saaj is on screen; your own files carry on without it. */
   const away = () => !!native && document.hidden;
+  /** Newer iPhone apps keep their own line to the account while hidden, so this page, asleep or not, leaves the music to them. */
+  const ownLink = shell === "iphone" && !!(window as any).saajLink;
+  let given = false; const handedOver = () => given && document.hidden;
   const nextSource = () => { const s = sync.snap.state; return s.repeat === "one" ? current(s)?.source : s.queue[s.index + 1]?.source; };
   async function skipToMine() {
     const s = sync.snap.state, t = s.queue.slice(s.index + 1).find((x) => x.source === "me" && mine.uri(x.id));
@@ -73,7 +76,8 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
   /** Leaving the app pauses YouTube and SoundCloud, and your own files take over if there are any. Otherwise coming back within a few minutes carries on from the same moment. */
   const onHide = () => {
     const s = sync.snap.state;
-    if (away()) { if (qid && !trackId.startsWith("me") && s.playing) {
+    given = false;
+    if (away()) { given = ownLink && s.activeId === sync.deviceId && s.playing && (current(s)?.source === "me" || standIns().length > 0); if (qid && !trackId.startsWith("me") && s.playing) {
       const next = standIns();
       if (next.length && shell !== "iphone") {
         live?.pause(); wanted = false;
@@ -82,7 +86,7 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
       }
       // The iPhone app starts the first of these itself, because iOS may freeze this page at once.
       if (!next.length) left = { qid, ms: live?.ms || position(s, sync.now()), at: Date.now() };
-      live?.pause(); wanted = false; sync.send({ type: "pause" });
+      live?.pause(); wanted = false; if (!given) sync.send({ type: "pause" });
     } return; }
     const was = left; left = null;
     if (!native || !was || Date.now() - was.at > RESUME_MS) return;
@@ -97,19 +101,23 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
     });
   };
   document.addEventListener("visibilitychange", onHide);
-  let handed = "", standby = "[]";
+  let handed = "", standby = "[]", linked = "", known: unknown;
   /** iOS may freeze this page behind a locked screen, and Android closes it when the app is swiped away, so both apps are told in advance which of your files come next. */
   const handOver = () => {
     if (!native) return;
     const s = sync.snap.state, cur = current(s);
-    if (shell === "iphone") { const items = standIns().map((x) => ({ qid: x.qid, uri: mine.uri(x.track.id)! })), m = JSON.stringify(items); if (m !== standby) { standby = m; native.send({ t: "standby", items }); } }
+    if (ownLink) {
+      const l = { t: "link", token: session.token ?? "", id: sync.deviceId, name: sync.name }, k = JSON.stringify(l); if (k !== linked) { linked = k; native.send(l); }
+      const all = mine.get().tracks; if (all !== known) { known = all; native.send({ t: "ids", ids: Object.fromEntries(all.map((x) => [x.id, mine.uri(x.id)!])) }); }
+    }
+    if (shell === "iphone") { const items = standIns().map((x) => ({ qid: x.qid, id: x.track.id, uri: mine.uri(x.track.id)! })), from = items.length ? cur!.qid : "", m = JSON.stringify([from, items]); if (m !== standby) { standby = m; native.send({ t: "standby", items, from }); } }
     if (s.activeId !== sync.deviceId || cur?.source !== "me") return;
     const rest = s.repeat === "one" ? Array(20).fill(cur) : [...s.queue.slice(s.index + 1), ...(s.repeat === "all" ? s.queue.slice(0, s.index + 1) : [])];
-    const items = rest.filter((x) => x.source === "me" && mine.uri(x.id)).slice(0, 60).map((x) => ({ qid: x.qid, uri: mine.uri(x.id)! }));
+    const items = rest.filter((x) => x.source === "me" && mine.uri(x.id)).slice(0, 60).map((x) => ({ qid: x.qid, id: x.id, uri: mine.uri(x.id)! }));
     // When the queue runs out behind a locked screen, carry on through the rest of the files here.
-    if (prefs.endless && s.repeat === "off") items.push(...afterQueue(mine.get().tracks, cur.id, new Set(s.queue.map((x) => x.id))).slice(0, 60 - items.length).map((x) => ({ qid: LOOSE + x.id, uri: mine.uri(x.id)! })));
+    if (prefs.endless && s.repeat === "off") items.push(...afterQueue(mine.get().tracks, cur.id, new Set(s.queue.map((x) => x.id))).slice(0, 60 - items.length).map((x) => ({ qid: LOOSE + x.id, id: x.id, uri: mine.uri(x.id)! })));
     const m = JSON.stringify({ qid: cur.qid, items });
-    if (m !== handed) { handed = m; native.send({ t: "upnext", qid: cur.qid, items }); }
+    if (m !== handed) { handed = m; native.send({ t: "upnext", qid: cur.qid, id: cur.id, items }); }
   };
   /** Back on screen: bring the shared queue to the song the iPhone app moved on to, unless another device took over. */
   const catchUp = (m: { qid: string; ms: number; playing: boolean }) => {
@@ -122,6 +130,8 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
       const playing = m.playing && !(s.activeId === sync.deviceId && !s.playing && current(s)?.source === "me");
       if (s.activeId !== sync.deviceId) sync.send({ type: "transfer", deviceId: sync.deviceId });
       if (current(s)?.qid === m.qid && m.qid === qid) { sync.send({ type: playing ? "play" : "pause" }); sync.send({ type: "seek", ms: m.ms }); native!.send({ t: "settled" }); if (!playing) live?.pause(); }
+      // The app already told the account where it is, and this page is only now loading that song.
+      else if (current(s)?.qid === m.qid) { if (playing !== s.playing) sync.send({ type: playing ? "play" : "pause" }); if (!playing) { native!.send({ t: "settled" }); native!.send({ t: "pause" }); } }
       else {
         const extra = m.qid.startsWith(LOOSE) && mine.get().tracks.find((x) => LOOSE + x.id === m.qid);
         if (extra) { sync.send({ type: "playNext", tracks: [extra] }); sync.send({ type: "next" }); } else sync.send({ type: "jump", qid: m.qid });
@@ -144,6 +154,8 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
 
   let busy = false, again = false;
   async function follow() {
+    // Coming back, wait for the account's answer: what this page last knew is out of date.
+    if (handedOver() || (ownLink && !sync.snap.online)) return;
     if (busy) { again = true; return; }
     busy = true;
     try {
@@ -176,7 +188,7 @@ export function startEngine(hosts: Record<Track["source"], HTMLElement>, onBlock
     if (sounding && now - movedAt < 2500) heardMs += Math.min(3000, now - last);
     last = now;
     if (sleepAt && Date.now() >= sleepAt) { sleepAt = 0; if (s.playing) { sync.send({ type: "pause" }); say("Sleep timer finished. Good night."); } }
-    if (!live || s.activeId !== sync.deviceId) return;
+    if (!live || s.activeId !== sync.deviceId || handedOver()) return;
     if (sounding && now - reported > 5000) report();
     if (wanted && !sounding && now - loadedAt > 5000 && live.ms < 500) onBlocked(true);
     // Stuck buffering mid-song: ask the player to fetch again from the same spot.
