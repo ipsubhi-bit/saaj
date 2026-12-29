@@ -1,7 +1,8 @@
 // Runs the iPhone app in simulators on a Mac: loads, plays the phone's own files, carries on while hidden, and catches the queue up.
 import { execFileSync } from "node:child_process";
 import { loadavg } from "node:os";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 const [app, shots, only = ""] = process.argv.slice(2), base = "http://localhost:8787", wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", timeout: slow, env: { ...process.env, ...extra } }).trim();
 let extra = {}, bad = 0, slow = 240_000; mkdirSync(shots, { recursive: true });
@@ -28,6 +29,16 @@ const shoot = (id, name) => {
 };
 if (only !== "Pro") ok("an iPhone Duo simulator exists", !!duo);
 
+/** Says whether the app is running, and keeps any crash report. */
+const REPORTS = homedir() + "/Library/Logs/DiagnosticReports", startedAt = Date.now();
+const health = (id, tag) => {
+  let up = "?"; try { up = sim("spawn", id, "launchctl", "list").split("\n").filter((l) => l.includes("app.saaj")).join(" ") || "not running"; } catch (e) { up = e.message.slice(0, 200); }
+  const crashes = existsSync(REPORTS) ? readdirSync(REPORTS).filter((f) => /^Saaj.*\.ips$/.test(f) && statSync(`${REPORTS}/${f}`).mtimeMs > startedAt) : [];
+  console.log("   app:", up, "| crash reports:", crashes.length);
+  for (const f of crashes) { cpSync(`${REPORTS}/${f}`, `${shots}/${tag}-${f}`); try { const j = JSON.parse(readFileSync(`${REPORTS}/${f}`, "utf8").replace(/^.*\n/, "")); console.log("   crash:", JSON.stringify(j.exception), JSON.stringify(j.asi), (j.threads.find((t) => t.triggered)?.frames ?? []).slice(0, 14).map((x) => x.symbol).join(" < ")); } catch (e) { console.log("   unreadable", e.message); } }
+  return crashes.length;
+};
+
 async function run(type) {
   const tag = type.name.replace(/\W+/g, "-"), id = sim("create", "Saaj " + type.name, type.identifier, runs(type).identifier);
   // A shared Mac can take many minutes to start a phone for the first time, and now and then one never finishes.
@@ -40,11 +51,14 @@ async function run(type) {
   for (const [i, n] of NAMES.entries()) writeFileSync(`${docs}/${n}.wav`, tone(220 + i * 60, 16));
   const post = async (p, body, t) => (await fetch(base + "/api" + p, { method: body ? "POST" : "GET", headers: { "content-type": "application/json", origin: base, ...(t ? { authorization: "Bearer " + t } : {}) }, body: body && JSON.stringify(body) })).json();
   const { token } = await post("/register", { email: `${tag}-${Date.now()}@example.test`, password: crypto.randomUUID() });
-  extra = { SIMCTL_CHILD_SAAJ_TEST_TOKEN: token }; sim("launch", id, "app.saaj"); extra = {};
+  const open = () => { extra = { SIMCTL_CHILD_SAAJ_TEST_TOKEN: token }; const pid = sim("launch", id, "app.saaj"); extra = {}; console.log("   launched", pid); };
+  open();
   let s = { devices: [] }; const ws = new WebSocket("ws://localhost:8787/api/ws", ["saaj", token]); ws.onmessage = (e) => { if (e.data !== "pong") s = JSON.parse(e.data); }; await new Promise((r) => (ws.onopen = r));
   const send = (m) => ws.send(JSON.stringify(m)), cur = () => s.state?.queue[s.state.index]?.title, phone = () => s.devices.find((d) => d.kind === "iphone");
   send({ type: "hello", device: { id: "test-pc", name: "Test PC", kind: "windows" } });
-  ok(`${tag}: app opens and joins the account`, await until(() => phone(), 60), JSON.stringify(s.devices));
+  // On an overloaded Mac the first launch can be lost; a crash is never excused.
+  let joined = await until(() => phone(), 60); if (!joined) { const crashed = health(id, tag); shoot(id, `${tag}-first`); if (!crashed) { open(); joined = await until(() => phone(), 120); health(id, tag); } }
+  ok(`${tag}: app opens and joins the account`, joined, JSON.stringify(s.devices));
   let mine = []; for (let i = 0; i < 40 && mine.length < 7; i++) { await wait(500); mine = []; for (const n of NAMES) mine.push(...((await post("/search?q=" + n, null, token)).tracks ?? []).filter((t) => t.source === "me")); }
   ok(`${tag}: finds the phone's music`, mine.length === 7, mine.map((t) => t.title).join());
   if (phone() && mine.length) {
