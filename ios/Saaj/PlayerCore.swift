@@ -72,7 +72,10 @@ import UIKit
             qid = q; trackId = m["id"] as? String ?? ""
             upNext = songs(m)
         // Songs to start if Saaj is hidden while the page plays something that has to stay on screen. Empty when there is none.
-        case "standby": standby = songs(m); from = m["from"] as? String ?? ""
+        case "standby":
+            // Once hidden the choice is made. The page still sends an empty list as its own player closes.
+            if holding, !visible { return }
+            standby = songs(m); from = m["from"] as? String ?? ""
         // Which of the account's songs are files on this phone.
         case "ids": ids = m["ids"] as? [String: String] ?? [:]
         // The page keeps this timer too; here it covers the time the page is frozen.
