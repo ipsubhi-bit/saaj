@@ -26,7 +26,7 @@ const shoot = (id, name) => {
   try { sim("io", id, "screenshot", `${process.cwd()}/${shots}/${name}.png`); }
   catch (e) { for (const d of new Set([...String(e.stderr ?? e.message).matchAll(/--display=(\d+)/g)].map((m) => m[1]))) try { sim("io", id, "screenshot", "--display=" + d, `${process.cwd()}/${shots}/${name}-screen${d}.png`); } catch { /* that screen is off */ } }
 };
-ok("an iPhone Duo simulator exists", !!duo);
+if (only !== "Pro") ok("an iPhone Duo simulator exists", !!duo);
 
 async function run(type) {
   const tag = type.name.replace(/\W+/g, "-"), id = sim("create", "Saaj " + type.name, type.identifier, runs(type).identifier);
