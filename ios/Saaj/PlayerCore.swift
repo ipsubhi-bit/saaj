@@ -120,7 +120,7 @@ import UIKit
                 // The first look may only be early. After that ask for the sound again, and then open the file afresh.
                 if stuck == 2 { player.pause(); resume() } else if stuck > 2, let song = playing { start(song, at: Double(now), play: true) }
             }
-            if !Task.isCancelled { starting = nil }
+            if !Task.isCancelled { starting = nil; changed() }
         }
     }
     private func note(_ s: String) {

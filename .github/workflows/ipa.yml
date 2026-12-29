@@ -14,7 +14,9 @@ jobs:
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Saaj.app Payload/
           plutil -p Payload/Saaj.app/Info.plist | grep -E 'SaajServer|ShortVersion|MinimumOS|Identifier"'
           lipo -info Payload/Saaj.app/Saaj
-          ! strings Payload/Saaj.app/Saaj | grep SAAJ_TEST_TOKEN
+          if strings Payload/Saaj.app/Saaj | grep SAAJ_TEST_TOKEN; then exit 1; fi
+          # iOS 18 has no such library, so an app that needs it would not open there.
+          if otool -L Payload/Saaj.app/Saaj | grep libswiftWebKit; then exit 1; fi
           zip -qry Saaj-iPhone-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with: { name: Saaj-ipa, path: Saaj-iPhone-unsigned.ipa, if-no-files-found: error }

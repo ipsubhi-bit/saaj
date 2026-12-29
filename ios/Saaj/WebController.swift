@@ -75,7 +75,9 @@ final class WebController: UIViewController, WKNavigationDelegate, WKUIDelegate,
 
     private func send(_ m: [String: Any]) {
         guard let d = try? JSONSerialization.data(withJSONObject: m), let s = String(data: d, encoding: .utf8) else { return }
-        web.callAsyncJavaScript("window.saajNative?.onmessage?.({data:m})", arguments: ["m": s], in: nil, in: .page)
+        // Written as a JSON string, so nothing in a song's name can be read as code. Not callAsyncJavaScript: that needs a library iOS 18 lacks, and the app would not open there.
+        guard let q = try? JSONSerialization.data(withJSONObject: [s]), let text = String(data: q, encoding: .utf8) else { return }
+        web.evaluateJavaScript("window.saajNative?.onmessage?.({data:\(text)[0]});0")
     }
 
     func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
